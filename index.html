@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vera Molnár's Computational Collection</title>
+    
+    <!-- Simple black & white outline style -->
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            height: 100%;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #ffffff;
+            color: #000000;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        /* Reverted styles to rounded frames */
+        .window {
+            border: 4px solid #000000; /* Single thick outer border */
+            margin: 0 auto; /* Centered horizontally */
+            width: 90%; /* Adjusted width */
+            max-width: 1200px; /* Set maximum width */
+            display: flex;
+            flex-direction: column; /* Ensure vertical stacking */
+            min-height: 90vh; /* Ensure enough height for sticky dock */
+            height: 90vh;
+            background: #fff;
+            box-sizing: border-box;
+        }
+
+        .window-title-bar {
+            display: flex;
+            justify-content: space-between; /* Ensures controls are properly aligned */
+            align-items: center;
+            padding: 6px 10px;
+            font-size: 14px;
+            font-weight: bold;
+            border: 2px solid #000000; /* Inner thinner border */
+            border-radius: 0; /* Removed rounded corners */
+        }
+
+        .window-title-bar .controls {
+            margin-left: auto; /* Ensures controls are on the right */
+        }
+
+        .menu-bar {
+            margin-top: 0; /* Reset margin for cleaner alignment */
+            border: 2px solid #000000; /* Inner thinner border */
+            padding: 4px 8px; /* Adjusted padding */
+            display: flex;
+            gap: 8px;
+            font-size: 13px;
+            border-radius: 0; /* Removed rounded corners */
+        }
+
+        .content-area {
+            border: none; /* Removed additional inner outline */
+            margin: 0 auto; /* Centered horizontally */
+            width: 90%; /* Adjusted width */
+            flex: 1 1 auto; /* Take up remaining space */
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            height: 100%;
+            padding-bottom: 0;
+        }
+
+        .utility-panel {
+            border-radius: 0; /* Removed rounded corners */
+            border: 2px solid #000000; /* Inner thinner border */
+        }
+
+        .collection-grid {
+            border: none; /* Removed additional inner outline */
+            margin: 0 auto; /* Centered horizontally */
+            width: 90%; /* Adjusted width */
+            flex: 1 1 auto;
+            margin: 0;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+        }
+
+        .artwork-tile {
+            border-radius: 0; /* Removed rounded corners */
+            border: 2px solid #000000; /* Inner thinner border */
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            align-items: stretch;
+            height: 100%;
+        }
+
+        .artwork-image-wrapper {
+            flex: 1 1 auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 260px;
+            /* Ensures the image is always centered in the tile */
+        }
+
+        .artwork-tile img,
+        .artwork-tile iframe {
+            max-width: 90%;
+            max-height: 90%;
+            object-fit: contain;
+            background: #fff;
+            display: block;
+        }
+
+        .icon-dock {
+            position: sticky;
+            bottom: 0;
+            /* Remove margin-top and padding-top so it sits flush */
+            margin-top: 0;
+            padding-top: 0;
+            border-top: 1px solid #000000;
+            background-color: #ffffff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 14px;
+            border-radius: 0; /* Removed rounded corners */
+            box-shadow: none; /* Removed shadow */
+            z-index: 2;
+            min-height: 56px;
+        }
+
+        .tracing-window {
+            border-radius: 0; /* Removed rounded corners */
+            border: 2px solid #000000; /* Inner thinner border */
+        }
+
+        .tracing-image-container {
+            border-radius: 0; /* Removed rounded corners */
+            border: 2px solid #000000; /* Inner thinner border */
+        }
+
+        .btn {
+            border-radius: 0; /* Removed rounded corners */
+            border: 2px solid #000000; /* Inner thinner border */
+        }
+
+        /* Header and Bio */
+        .archive-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 0;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #000000; /* Extended line thickness */
+            margin-left: -4px; /* Align to the outer border */
+            margin-right: -4px; /* Align to the outer border */
+            width: calc(100% + 8px); /* Extend full width accounting for negative margins */
+            margin-top: 32px; /* Add gap above the header */
+        }
+
+        .archive-info h1 {
+            font-size: 28px;
+            font-weight: bold;
+            margin: 0;
+            text-transform: uppercase;
+        }
+
+        .archive-info p {
+            font-size: 13px;
+            line-height: 1.4;
+            margin-top: 8px;
+            max-width: 600px;
+        }
+        
+        .utility-panel {
+            background-color: #ffffff;
+            border: 1px solid #000000;
+            padding: 8px;
+            width: 200px; /* Adjusted width */
+            border-radius: 0; /* Removed rounded corners */
+            box-shadow: none; /* Removed shadow */
+        }
+
+        .utility-panel input {
+            width: 100%;
+            padding: 4px;
+            margin-bottom: 6px;
+            border: 1px solid #000000;
+            font-size: 12px;
+        }
+
+        .utility-panel button {
+            background-color: #ffffff;
+            border: 1px solid #000000;
+            padding: 3px 8px;
+            font-size: 12px;
+            cursor: pointer;
+            margin-top: 4px;
+        }
+
+        .utility-panel button:active {
+            background-color: #000000;
+            color: #ffffff;
+        }
+
+        .social-links { 
+            margin-top: 10px; 
+            font-size: 12px; 
+        }
+
+        .social-links a { 
+            margin-right: 8px; 
+            color: #000000; 
+            text-decoration: none;
+        }
+
+        .social-links a:hover { 
+            text-decoration: underline; 
+        }
+
+        /* Tiled Grid Layout */
+        h3.section-title {
+            font-size: 16px;
+            font-weight: bold;
+            margin-bottom: 0;
+            margin-top: 18px;
+            text-transform: uppercase;
+        }
+
+        .collection-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 15px;
+            width: 100%;
+            border-radius: 0; /* Removed rounded corners */
+            box-shadow: none; /* Removed shadow */
+        }
+
+        .artwork-tile {
+            background-color: #ffffff;
+            border: 2px solid #000000; /* Inner thinner border */
+            padding: 10px;
+            cursor: pointer;
+            transition: transform 0.1s ease, box-shadow 0.1s ease;
+            border-radius: 0; /* Removed rounded corners */
+            box-shadow: none; /* Removed shadow */
+        }
+
+        .artwork-tile:hover {
+            transform: translate(-2px, -2px);
+            box-shadow: 4px 4px 0 #000000; /* Enhanced shadow on hover */
+        }
+
+        .tile-title {
+            font-size: 14px;
+            font-weight: bold;
+            margin-bottom: 4px;
+        }
+
+        .tile-author {
+            display: none; /* Removed the artist field from the artwork tiles */
+        }
+
+        .visual-artifact {
+            width: 100%;
+            height: 260px;
+            background-color: #ffffff;
+            border: 1px dashed #000000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            text-align: center;
+        }
+
+        /* ICON DOCK AT BOTTOM */
+        .icon-dock {
+            position: sticky;
+            bottom: 0;
+            /* Remove margin-top and padding-top so it sits flush */
+            margin-top: 0;
+            padding-top: 0;
+            border-top: 1px solid #000000;
+            background-color: #ffffff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 14px;
+            border-radius: 0; /* Removed rounded corners */
+            box-shadow: none; /* Removed shadow */
+            z-index: 2;
+            min-height: 56px;
+        }
+
+        .icon-button {
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .icon-button svg {
+            width: 32px;
+            height: 32px;
+            transition: transform 0.1s ease, filter 0.1s ease;
+        }
+
+        .icon-button:active svg {
+            filter: grayscale(100%); /* Change to grey when pressed */
+        }
+
+        /* Tracing View Specific Styles */
+        #tracing-screen {
+            position: fixed;
+            inset: 0;
+            background-color: #ffffff;
+            padding: 40px;
+            box-sizing: border-box;
+            display: none;
+            z-index: 100;
+        }
+
+        #tracing-screen.active {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .tracing-window {
+            height: 90%;
+            width: 90%;
+            max-width: 1200px;
+            max-height: 800px;
+            border-radius: 0; /* Removed rounded corners */
+        }
+
+        .tracing-content-area {
+            display: flex;
+            gap: 15px;
+            overflow: auto;
+            padding: 10px 0 0;
+            flex: 1;
+            overflow-y: auto; /* Ensure scrolling instead of cropping */
+        }
+
+        .tracing-left-pane {
+            flex: 2; 
+            overflow-y: auto;
+            padding-right: 10px;
+        }
+
+        .tracing-right-pane {
+            flex: 1; 
+            padding-left: 10px;
+            border-left: 1px solid #000000;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .tracing-image-container {
+            width: 100%;
+            max-width: 600px;
+            aspect-ratio: 1 / 1; 
+            position: relative;
+            background-color: #ffffff;
+            border: 2px solid #000000; /* Inner thinner border */
+            margin-bottom: 15px;
+            border-radius: 0; /* Removed rounded corners */
+        }
+
+        .tracing-image-container img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        .field-label { 
+            font-weight: bold; 
+            margin-bottom: 2px; 
+            display: block; 
+            font-size: 13px;
+        }
+
+        .field-value { 
+            background-color: #ffffff; 
+            border: 1px solid #000000; 
+            padding: 2px 4px; 
+            margin-bottom: 4px; 
+            font-size: 13px;
+        }
+
+        .btn {
+            background-color: #ffffff;
+            border: 2px solid #000000; /* Inner thinner border */
+            padding: 4px 10px;
+            font-size: 13px;
+            cursor: pointer;
+            margin-right: 4px;
+            color: #000000;
+            border-radius: 0; /* Removed rounded corners */
+        }
+
+        .btn:active {
+            background-color: #000000;
+            color: #ffffff;
+        }
+
+        .checkbox-label {
+            display: block;
+            font-size: 12px;
+            margin-bottom: 4px;
+        }
+
+        .tracing-controls-box {
+            border: 1px solid #000000;
+            padding: 8px;
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div id="archive-screen" class="window">
+        <div class="window-title-bar">
+            <span>Vera Molnár's Computational Collection</span>
+            <div class="controls">
+                <button title="Minimize" onclick="alert('Minimize not implemented');">—</button>
+                <button title="Maximize" onclick="alert('Maximize not implemented');">□</button>
+                <button title="Close" onclick="alert('Close not implemented');">X</button>
+            </div>
+        </div>
+        <div class="menu-bar">
+            <span><a href="index.html" style="color:inherit;text-decoration:none;"><u>F</u>ile</a></span>
+            <span><u>E</u>dit</span>
+            <span><u>V</u>iew</span>
+            <span><u>H</u>elp</span>
+        </div>
+        <div class="content-area">
+            <div class="archive-header">
+                <div class="archive-info">
+                    <h1>VERA MOLNÁR ARCHIVE</h1>
+                    <p>Vera Molnár was a Hungarian media artist who lived and worked in Paris, France. Molnár is widely considered to have been a pioneer of the generative art aspect of computer art. She was one of the first women to use computers in her fine art practice.</p>
+                </div>
+                <div class="utility-panel">
+                    <input type="text" id="search-input" placeholder="Search">
+                    <input type="text" placeholder="Your Email">
+                    <button>Subscribe</button>
+                    <div class="social-links">
+                        <a href="#">Website</a> | 
+                        <a href="#">Instagram</a> | 
+                        <a href="#">Email</a>
+                    </div>
+                </div>
+            </div>
+
+            <h3 class="section-title">LATEST WORKS ADDED</h3>
+            <div id="collection-grid" class="collection-grid">
+                <!-- Artwork tiles will be injected here -->
+            </div>
+        </div>
+        <div class="icon-dock">
+            <!-- Folder -->
+            <div class="icon-button" title="Folder">
+                <svg viewBox="0 0 32 32" fill="none" stroke="#000" stroke-width="1.6" stroke-linejoin="round">
+                    <path d="M4 10h8l2 3h14v11H4z" />
+                    <path d="M4 10V7h9l2 3" />
+                </svg>
+            </div>
+
+            <!-- Trash -->
+            <div class="icon-button" title="Trash">
+                <svg viewBox="0 0 32 32" fill="none" stroke="#000" stroke-width="1.6" stroke-linejoin="round">
+                    <rect x="10" y="11" width="12" height="14" />
+                    <rect x="8" y="8" width="16" height="3" />
+                    <line x1="13" y1="13" x2="13" y2="23" />
+                    <line x1="16" y1="13" x2="16" y2="23" />
+                    <line x1="19" y1="13" x2="19" y2="23" />
+                </svg>
+            </div>
+
+            <!-- Cross (No) -->
+            <div class="icon-button" title="Cancel">
+                <svg viewBox="0 0 32 32" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round">
+                    <circle cx="16" cy="16" r="9" />
+                    <line x1="12" y1="12" x2="20" y2="20" />
+                    <line x1="20" y1="12" x2="12" y2="20" />
+                </svg>
+            </div>
+
+            <!-- Check (Yes) -->
+            <div class="icon-button" title="Confirm">
+                <svg viewBox="0 0 32 32" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round">
+                    <circle cx="16" cy="16" r="9" />
+                    <path d="M12 16.5 15 20l6-8" />
+                </svg>
+            </div>
+
+            <!-- Magnifier -->
+            <div class="icon-button" title="Search">
+                <svg viewBox="0 0 32 32" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="14" cy="14" r="6" />
+                    <line x1="18.5" y1="18.5" x2="24" y2="24" />
+                </svg>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tracing View UI (Hidden by default) -->
+    <div id="tracing-screen">
+        <div class="window tracing-window">
+            <div class="window-title-bar">
+                <span id="tracing-window-title">Tracing: [Artwork Title]</span>
+                <div class="controls">
+                    <button title="Minimize" onclick="alert('Minimize not implemented');">—</button>
+                    <button title="Maximize" onclick="alert('Maximize not implemented');">□</button>
+                    <button title="Close" onclick="handleBackToArchive()">X</button>
+                </div>
+            </div>
+            <div class="menu-bar">
+                <span><u>T</u>race</span>
+                <span><u>V</u>iew</span>
+                <span><u>H</u>elp</span>
+            </div>
+            <div class="tracing-content-area">
+                <div class="tracing-left-pane">
+                    <h2 style="font-size: 16px; margin-bottom: 6px;">Visual Artifact and Tracing Overlay</h2>
+                    <div class="tracing-image-container">
+                        <img id="tracing-artwork-image" src="" alt="Artwork Visual" onerror="this.src='https://placehold.co/600x600/FFFFFF/000000?text=ARTWORK+IMAGE+MISSING';">
+                    </div>
+                    <h3 style="font-size: 14px; margin-top: 15px; margin-bottom: 5px;">Background Story</h3>
+                    <p id="tracing-description" style="margin-bottom: 15px;"></p>
+                </div>
+
+                <div class="tracing-right-pane">
+                    <h2 style="font-size: 16px; margin-bottom: 6px;">Computational Analysis & Metadata</h2>
+                    <span class="field-label">Artist:</span> <span class="field-value" id="tracing-artist"></span>
+                    <span class="field-label">Title:</span> <span class="field-value" id="tracing-title"></span>
+                    <span class="field-label">Medium:</span> <span class="field-value" id="tracing-medium"></span>
+                    <span class="field-label">Surface Size:</span> <span class="field-value" id="tracing-surfaceSize"></span>
+                    <span class="field-label">Date:</span> <span class="field-value" id="tracing-date"></span>
+                    <span class="field-label">Edition Info:</span> <span class="field-value" id="tracing-editionInfo"></span>
+                    <span class="field-label">Inventory #:</span> <span class="field-value" id="tracing-inventoryNumber"></span>
+                    <span class="field-label">Algorithm:</span> <span class="field-value" id="tracing-algorithm"></span>
+                    <span class="field-label">Tracing Type:</span> <span class="field-value" id="tracing-tracingType"></span>
+                    <span class="field-label">Dimensions:</span> <span class="field-value" id="tracing-dimensions"></span>
+
+                    <h3 style="font-size: 14px; margin-bottom: 5px;">Tracing Controls</h3>
+                    <div class="tracing-controls-box">
+                        <label class="checkbox-label"><input type="checkbox" checked> Show Base Artwork</label>
+                        <label class="checkbox-label"><input type="checkbox" id="overlay-checkbox"> Overlay: <span id="overlay-text">[Tracing Type]</span></label>
+                        <label class="checkbox-label"><input type="checkbox"> Highlight Unused Code Blocks</label>
+                        <label class="checkbox-label"><input type="checkbox"> Animate Generation Path</label>
+                    </div>
+
+                    <button class="btn" onclick="alert('Download started!');">Download Source Code</button>
+                    <button class="btn" style="margin-top: 10px;" onclick="handleBackToArchive()">Back to Archive</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+        const GEOMETRIC_ART_URL = "https://editor.p5js.org/YLW/sketches/lzCzpvsVX"; 
+
+        const archiveData = [
+            {
+                id: 101,
+                artist: "Vera Molnar",
+                title: "(Dés)Ordres ( (Dis)Orders )",
+                medium: "Benson plotter drawing on paper",
+                surfaceSize: "27.5 × 27.5 in.",
+                date: "1974",
+                editionInfo: "Unique plotter drawing",
+                inventoryNumber: "Molnar-1974-01b",
+                algorithm: "Rule-based generative system introducing controlled disorder into a predefined grid; deviations in line placement and orientation are governed by programmed randomness",
+                tracingType: "Plotter-generated drawing following algorithmic instructions",
+                dimensions: "27.5 × 27.5 in. (unframed)",
+                imageUrl: "./Vera Molnar's (Dés)ordres ((Dis)orders.png",
+                p5jsUrl: "https://editor.p5js.org/YLW/sketches/lzCzpvsVX",
+                description: "In this series, she creates a pattern of concentric squares which is randomly disrupted in order to highlight the contrast between order and disorder and create tensions in the ortogonal structure, as if the squares were subject to a vibrating force. The title suggests a word play in French between two meanings: “désordres” (disorders) and “des ordres” (some orders), which implies that within the apparent dissarray one can find an underlying logic."
+            },
+            {
+                id: 102,
+                title: "Quatre éléments distribués au hasard", 
+                artist: "Vera Molnar",
+                medium: "Graphite pencil and adhesive plastic film on cardboard",
+                surfaceSize: "Square",
+                date: "1959",
+                editionInfo: "Unique work",
+                inventoryNumber: "AM 2008-189",
+                algorithm: "Rule-based combinatorial system using a limited set of geometric elements (four basic units), distributed through controlled randomness (early algorithmic logic executed manually)",
+                tracingType: "Manual tracing / collage-based construction following predefined geometric rules",
+                dimensions: "75 × 75 cm",
+                imageUrl: "Vera MOLNAR  Nationalité française (hongroise à la naissance)  1924.jpg",
+                description: "“Hasard” (chance) functions as a controlled variable: while the system and directions are predefined, the distribution of elements introduces calculated randomness. Influenced by Piet Mondrian and De Stijl, Molnár explores geometric abstraction not as decoration, but as a system. The work investigates the tension between order (the grid) and disorder (chance), proposing that human perception finds meaning and beauty through the interplay of subjective experience and pure logical structure."
+            },
+            {
+                id: 103,
+                artist: "Vera Molnar",
+                title: "Pas de deux No. 2",
+                date: "1997",
+                materials: "Ink on paper",
+                medium: "Drawing / Collage / Work on paper",
+                size: "7 9/10 × 7 9/10 in (20 × 20 cm)",
+                rarity: "Unique",
+                condition: "Original, very good condition (from the artist’s studio)",
+                signature: "Hand-signed by the artist; signed “VM 97” on the front",
+                frame: "Included",
+                editionInfo: "Unique work",
+                algorithm: "Rule-based generative system exploring paired geometric structures (“pas de deux”) through repetition, variation, and controlled deviation",
+                tracingType: "Ink-based manual execution following predefined generative rules",
+                inventoryNumber: "Not specified",
+                imageUrl: "./Pas de deux No.2.png",
+                p5jsUrl: "https://editor.p5js.org/YLW/sketches/14eh7Hdtg"
+            }
+        ];
+
+        const archiveScreen = document.getElementById('archive-screen');
+        const tracingScreen = document.getElementById('tracing-screen');
+        const collectionGrid = document.getElementById('collection-grid');
+        const searchInput = document.getElementById('search-input');
+        
+        const tracingWindowTitle = document.getElementById('tracing-window-title');
+        const tracingDescription = document.getElementById('tracing-description');
+        const tracingAlgorithm = document.getElementById('tracing-algorithm');
+        const tracingTracingType = document.getElementById('tracing-tracingType');
+        const tracingMedium = document.getElementById('tracing-medium');
+        const tracingDimensions = document.getElementById('tracing-dimensions');
+        const tracingDate = document.getElementById('tracing-date');
+        const overlayText = document.getElementById('overlay-text');
+
+        function createTileElement(item) {
+            const tile = document.createElement('div');
+            tile.className = 'artwork-tile';
+
+            // Always show still image on the archive grid, never iframe/p5jsUrl
+            let visualContent;
+            if (item.imageUrl) {
+                visualContent = `<div class="artwork-image-wrapper"><img src="${item.imageUrl}" alt="${item.title}" /></div>`;
+            } else if (item.externalUrl) {
+                visualContent = `<div class="artwork-image-wrapper"><iframe src="${item.externalUrl}" style="width:100%;height:240px;border:none;background:#fff;"></iframe></div>`;
+            } else {
+                visualContent = `<div class="artwork-image-wrapper"><div class="visual-artifact" style="background:#f8f8f8;color:#bbb;">No Preview Available</div></div>`;
+            }
+            tile.innerHTML = `
+                <div class="tile-title">Title: ${item.title}</div>
+                <div class="tile-author">Artist: ${item.artist || ''}</div>
+                ${visualContent}
+            `;
+            tile.addEventListener('click', () => {
+                handleArtworkSelection(item);
+            });
+            collectionGrid.appendChild(tile);
+        }
+
+        function renderCollection(dataToRender) {
+            collectionGrid.innerHTML = ''; 
+            if (dataToRender.length === 0) {
+                collectionGrid.innerHTML = '<p style="grid-column: span 3; text-align: center; font-size: 13px; padding-top: 20px;">No matching works found.</p>';
+            } else {
+                dataToRender.forEach(createTileElement);
+            }
+        }
+
+        function handleSearch() {
+            const query = searchInput.value.toLowerCase().trim();
+            
+            const filteredData = archiveData.filter(item => {
+                const fields = [
+                    item.title,
+                    item.medium,
+                    item.date,
+                    item.algorithm,
+                    item.description
+                ];
+                return fields.some(field => 
+                    field && String(field).toLowerCase().includes(query)
+                );
+            });
+            
+            renderCollection(filteredData);
+        }
+
+        function handleArtworkSelection(artwork) {
+            tracingWindowTitle.textContent = `Tracing: ${artwork.title}`;
+            const container = document.querySelector('.tracing-image-container');
+
+            // Show p5js iframe for the second drawing, otherwise use image or placeholder
+            if (artwork.id === 102) {
+                container.innerHTML = `<iframe src="https://editor.p5js.org/YLW/sketches/YSGur102F" style="width:100%;height:100%;min-height:400px;border:none;background:#fff;"></iframe>`;
+            } else if (artwork.p5jsUrl) {
+                container.innerHTML = `<iframe src="${artwork.p5jsUrl}" style="width:100%;height:100%;min-height:400px;border:none;background:#fff;"></iframe>`;
+            } else if (artwork.imageUrl) {
+                container.innerHTML = `
+                    <img id="tracing-artwork-image" 
+                         src="${artwork.imageUrl}" 
+                         alt="Artwork Visual"
+                         onerror="this.src='https://placehold.co/600x600/FFFFFF/000000?text=ARTWORK+IMAGE+MISSING';">
+                `;
+            } else {
+                container.innerHTML = `
+                    <div class="visual-artifact" style="background:#f8f8f8;color:#bbb;display:flex;align-items:center;justify-content:center;height:100%;">No Preview Available</div>
+                `;
+            }
+
+            tracingDescription.textContent = artwork.description || '';
+            document.getElementById('tracing-artist').textContent = artwork.artist || '';
+            document.getElementById('tracing-title').textContent = artwork.title || '';
+            document.getElementById('tracing-medium').textContent = artwork.medium || '';
+            document.getElementById('tracing-surfaceSize').textContent = artwork.surfaceSize || '';
+            document.getElementById('tracing-date').textContent = artwork.date || '';
+            document.getElementById('tracing-editionInfo').textContent = artwork.editionInfo || '';
+            document.getElementById('tracing-inventoryNumber').textContent = artwork.inventoryNumber || '';
+            tracingAlgorithm.textContent = artwork.algorithm || '';
+            tracingTracingType.textContent = artwork.tracingType || '';
+            tracingDimensions.textContent = artwork.dimensions || '';
+            overlayText.textContent = artwork.tracingType || '';
+
+            archiveScreen.style.display = 'none';
+            tracingScreen.classList.add('active');
+        }
+
+        function handleBackToArchive() {
+            tracingScreen.classList.remove('active');
+            archiveScreen.style.display = 'flex'; // Use flex to restore centered layout
+        }
+
+        document.querySelector('.window-title-bar .controls button[title="Close"]').addEventListener('click', handleBackToArchive);
+
+        function init() {
+            renderCollection(archiveData);
+            searchInput.addEventListener('input', handleSearch);
+        }
+
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
