@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drawing 1 Local Sketch</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <script>
+/**
+ * Concentric Squares Selection + Tracing
+ *
+ * Workflow:
+ *   1. Choose set layout: 1x1, 2x2, 3x3
+ *   2. Choose recursion depth: 1–8 concentric squares per set
+ *   3. Eliminate / restore squares by clicking them
+ *   4. Trace the resulting arrangement and save/print/email
+ *
+ * Keys:
+ *   T = toggle Trace mode
+ *   E = toggle Edit mode
+ *   R = regenerate layout
+ *   S = save PNG
+ *   J = save JPEG
+ *   P = print
+ *   Z = undo last trace stroke
+ *   Y = redo last trace stroke
+ *   Backspace = clear all traces
+ */
+
+//////////////////////////////
+// Canvas + layout
+//////////////////////////////
+const CANVAS_W = 900;
+const CANVAS_H = 900;
+const OUTER_MARGIN = 48;
+const GAP_BETWEEN_SETS = 28;
+
+//////////////////////////////
+// Black & white styling
+//////////////////////////////
+const COLOR_BG = "#FFFFFF";
+const COLOR_PANEL_BG = "#FFFFFF";
+const COLOR_PANEL_BORDER = "#DDDDDD";
+const COLOR_TEXT = "#111111";
+const COLOR_SET_FILL = "#FFFFFF";
+const COLOR_LINE = "#000000";
+const COLOR_TRACE = "#000000";
+const COLOR_HOVER = "rgba(0,0,0,0.08)";
+
+//////////////////////////////
+// Mode state
+//////////////////////////////
+let APP_MODE = "edit"; // "edit" or "trace"
+
+//////////////////////////////
+// Structure state
+//////////////////////////////
+let setGridCount = 2; // 1, 2, 3 => 1x1, 2x2, 3x3
+let recursionDepth = 5; // 1..8
+let squareSets = []; // each set has concentric squares
+
+//////////////////////////////
+// Trace state
+//////////////////////////////
+let userStrokes = [];
+let redoStack = [];
+let isDrawing = false;
+let currentStroke = [];
+
+let brushSize = 4;
+let showGuide = true;
+let showSetBoxes = true;
+let shapeOpacity = 1.0;
+
+//////////////////////////////
+// UI
+//////////////////////////////
+let ui = {};
+let layout = {};
+let cnv;
+
+function setup() {
+  pixelDensity(2);
+  buildLayout();
+  regenerateStructure();
+}
+
+function draw() {
+  background(COLOR_BG);
+
+  drawStructure();
+  drawUserStrokes();
+  drawHoverFeedback();
+
+  if (APP_MODE === "trace") {
+    noCursor();
+    drawTraceCursor();
+  } else {
+    cursor(HAND);
+  }
+}
+
+//////////////////////////////
+// Layout / UI
+//////////////////////////////
+function buildLayout() {
+  document.body.style.margin = "0";
+  document.body.style.padding = "0";
+  document.body.style.background = "#ffffff";
+  document.body.style.fontFamily = "Arial, Helvetica, sans-serif";
+  document.body.style.color = "#111";
+
+  layout.app = createDiv();
+  layout.app.style("width", "100%");
+  layout.app.style("height", "100%");
+  layout.app.style("max-width", "100%");
+  layout.app.style("margin", "0");
+  layout.app.style("padding", "8px");
+  layout.app.style("display", "flex");
+  layout.app.style("flex-direction", "column");
+  layout.app.style("box-sizing", "border-box");
+
+  // Top instruction bar
+  layout.topBar = createDiv();
+  layout.topBar.parent(layout.app);
+  layout.topBar.style("margin-bottom", "8px");
+  layout.topBar.style("padding", "10px 12px");
+  layout.topBar.style("background", "#fff");
+  layout.topBar.style("border", "1px solid #ddd");
+  layout.topBar.style("border-radius", "10px");
+
+  const topTitle = createDiv("<b>Instructions</b>");
+  topTitle.parent(layout.topBar);
+  topTitle.style("font-size", "16px");
+  topTitle.style("margin-bottom", "6px");
+
+  const topText = createDiv(
+    "1. Choose the number of sets. " +
+    "2. Choose the number of concentric squares. " +
+    "3. In Edit mode, click square rings to remove or restore them. " +
+    "4. Switch to Trace mode to draw, then save / print / email."
+  );
+  topText.parent(layout.topBar);
+  topText.style("font-size", "13px");
+  topText.style("line-height", "1.6");
+  topText.style("color", "#333");
+
+  // Main row
+  layout.row = createDiv();
+  layout.row.parent(layout.app);
+  layout.row.style("display", "flex");
+  layout.row.style("gap", "8px");
+  layout.row.style("flex", "1");
+  layout.row.style("min-height", "0");
+  layout.row.style("align-items", "stretch");
+
+  // Sidebar
+  layout.uiWrap = createDiv();
+  layout.uiWrap.parent(layout.row);
+  const isTablet = window.innerWidth <= 1024;
+  const sidebarWidth = isTablet ? 180 : 220;
+  layout.uiWrap.style("width", `${sidebarWidth}px`);
+  layout.uiWrap.style("flex", `0 0 ${sidebarWidth}px`);
+  layout.uiWrap.style("min-height", "0");
+  layout.uiWrap.style("display", "flex");
+  layout.uiWrap.style("overflow", "hidden");
+
+  buildUI(layout.uiWrap);
+
+  // Canvas area
+  layout.canvasWrap = createDiv();
+  layout.canvasWrap.parent(layout.row);
+  layout.canvasWrap.style("flex", "1");
+  layout.canvasWrap.style("background", "#fff");
+  layout.canvasWrap.style("padding", "8px");
+  layout.canvasWrap.style("border", "1px solid #ddd");
+  layout.canvasWrap.style("border-radius", "8px");
+  layout.canvasWrap.style("box-sizing", "border-box");
+  layout.canvasWrap.style("min-height", "0");
+  layout.canvasWrap.style("height", "100%");
+  layout.canvasWrap.style("display", "flex");
+  layout.canvasWrap.style("align-items", "center");
+  layout.canvasWrap.style("justify-content", "center");
+  layout.canvasWrap.style("overflow", "hidden");
+
+  cnv = createCanvas(CANVAS_W, CANVAS_H);
+  cnv.parent(layout.canvasWrap);
+  cnv.style("display", "block");
+  cnv.style("width", `min(100%, ${CANVAS_W}px)`);
+  cnv.style("height", "auto");
+  cnv.style("border", "1px solid #eee");
+  cnv.style("border-radius", "6px");
+  cnv.style("background", "#fff");
+  cnv.style("max-height", "100%");
+}
+
+function styleButton(btn) {
+  btn.style("background", "#fff");
+  btn.style("color", "#111");
+  btn.style("border", "1px solid #ccc");
+  btn.style("border-radius", "6px");
+  btn.style("padding", "6px 10px");
+  btn.style("box-shadow", "none");
+  btn.style("cursor", "pointer");
+  btn.style("font-size", "11px");
+}
+
+function styleCheckbox(el) {
+  el.style("color", "#111");
+}
+
+function styleSlider(slider) {
+  slider.style("width", "100%");
+}
+
+function sendSnapshotToParent() {
+  if (!cnv || !cnv.elt) return;
+  try {
+    const dataUrl = getCroppedDataUrl();
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "archive:snapshot", dataUrl }, "*");
+    }
+  } catch (error) {
+    // Ignore snapshot failures.
+  }
+}
+
+function getCroppedDataUrl() {
+  const canvas = cnv && cnv.elt;
+  if (!canvas) return "";
+  const ctx = canvas.getContext("2d");
+  const { width, height } = canvas;
+  const imageData = ctx.getImageData(0, 0, width, height);
+  const data = imageData.data;
+
+  let minX = width;
+  let minY = height;
+  let maxX = 0;
+  let maxY = 0;
+  let found = false;
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = (y * width + x) * 4;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      const a = data[idx + 3];
+      if (a > 0 && (r < 245 || g < 245 || b < 245)) {
+        found = true;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (!found) return canvas.toDataURL("image/png");
+
+  const padding = 12;
+  minX = Math.max(0, minX - padding);
+  minY = Math.max(0, minY - padding);
+  maxX = Math.min(width - 1, maxX + padding);
+  maxY = Math.min(height - 1, maxY + padding);
+
+  const cropW = maxX - minX + 1;
+  const cropH = maxY - minY + 1;
+  const temp = document.createElement("canvas");
+  temp.width = cropW;
+  temp.height = cropH;
+  const tctx = temp.getContext("2d");
+  tctx.drawImage(canvas, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
+  return temp.toDataURL("image/png");
+}
+
+function saveWithSnapshot(filename, format) {
+  sendSnapshotToParent();
+  saveCanvas(filename, format);
+}
+
+function buildUI(parentDiv) {
+  const panel = createDiv();
+  panel.parent(parentDiv);
+  panel.style("width", "100%");
+  panel.style("height", "auto");
+  panel.style("flex", "1");
+  panel.style("min-height", "0");
+  panel.style("padding", "8px");
+  panel.style("background", COLOR_PANEL_BG);
+  panel.style("border", `1px solid ${COLOR_PANEL_BORDER}`);
+  panel.style("border-radius", "10px");
+  panel.style("font-family", "Arial, Helvetica, sans-serif");
+  panel.style("font-size", "11px");
+  panel.style("line-height", "1.3");
+  panel.style("user-select", "none");
+  panel.style("color", COLOR_TEXT);
+  panel.style("display", "flex");
+  panel.style("flex-direction", "column");
+  panel.style("gap", "6px");
+  panel.style("overflow", "auto");
+
+  const title = createDiv("<b>Controls</b>");
+  title.parent(panel);
+  title.style("font-size", "13px");
+  title.style("margin-bottom", "8px");
+
+  // Sets
+  createDiv("Sets").parent(panel).style("margin-bottom", "4px");
+
+  const setRow = createDiv();
+  setRow.parent(panel);
+  setRow.style("display", "flex");
+  setRow.style("gap", "4px");
+  setRow.style("margin-bottom", "8px");
+
+  ui.set1 = createButton("1×1");
+  ui.set1.parent(setRow);
+  ui.set1.mousePressed(() => {
+    setGridCount = 1;
+    regenerateStructure();
+  });
+  styleButton(ui.set1);
+
+  ui.set2 = createButton("2×2");
+  ui.set2.parent(setRow);
+  ui.set2.mousePressed(() => {
+    setGridCount = 2;
+    regenerateStructure();
+  });
+  styleButton(ui.set2);
+
+  ui.set3 = createButton("3×3");
+  ui.set3.parent(setRow);
+  ui.set3.mousePressed(() => {
+    setGridCount = 3;
+    regenerateStructure();
+  });
+  styleButton(ui.set3);
+
+  // Depth
+  createDiv("Concentric depth").parent(panel).style("margin-bottom", "2px");
+
+  ui.depthSlider = createSlider(1, 8, recursionDepth, 1);
+  ui.depthSlider.parent(panel);
+  styleSlider(ui.depthSlider);
+
+  ui.depthLabel = createDiv(`Depth: ${recursionDepth}`);
+  ui.depthLabel.parent(panel);
+  ui.depthLabel.style("margin", "4px 0 8px 0");
+  ui.depthLabel.style("color", "#555");
+
+  ui.depthSlider.input(() => {
+    recursionDepth = ui.depthSlider.value();
+    ui.depthLabel.html(`Depth: ${recursionDepth}`);
+    regenerateStructure();
+  });
+
+  // Mode
+  createDiv("Mode").parent(panel).style("margin-bottom", "4px");
+
+  const modeRow = createDiv();
+  modeRow.parent(panel);
+  modeRow.style("display", "flex");
+  modeRow.style("gap", "4px");
+  modeRow.style("margin-bottom", "8px");
+
+  ui.editBtn = createButton("Edit");
+  ui.editBtn.parent(modeRow);
+  ui.editBtn.mousePressed(() => APP_MODE = "edit");
+  styleButton(ui.editBtn);
+
+  ui.traceBtn = createButton("Trace");
+  ui.traceBtn.parent(modeRow);
+  ui.traceBtn.mousePressed(() => APP_MODE = "trace");
+  styleButton(ui.traceBtn);
+
+  // Actions
+  createDiv("Actions").parent(panel).style("margin-bottom", "4px");
+
+  const actionCol = createDiv();
+  actionCol.parent(panel);
+  actionCol.style("display", "flex");
+  actionCol.style("flex-direction", "column");
+  actionCol.style("gap", "4px");
+  actionCol.style("margin-bottom", "8px");
+
+  ui.restoreBtn = createButton("Restore all squares");
+  ui.restoreBtn.parent(actionCol);
+  ui.restoreBtn.mousePressed(() => restoreAllSquares());
+  styleButton(ui.restoreBtn);
+
+  ui.undoBtn = createButton("Undo trace");
+  ui.undoBtn.parent(actionCol);
+  ui.undoBtn.mousePressed(undoStroke);
+  styleButton(ui.undoBtn);
+
+  ui.redoBtn = createButton("Redo trace");
+  ui.redoBtn.parent(actionCol);
+  ui.redoBtn.mousePressed(redoStroke);
+  styleButton(ui.redoBtn);
+
+  ui.clearBtn = createButton("Clear traces");
+  ui.clearBtn.parent(actionCol);
+  ui.clearBtn.mousePressed(() => {
+    userStrokes = [];
+    redoStack = [];
+  });
+  styleButton(ui.clearBtn);
+
+  // Export
+  createDiv("Export").parent(panel).style("margin-bottom", "4px");
+
+  const exportCol = createDiv();
+  exportCol.parent(panel);
+  exportCol.style("display", "flex");
+  exportCol.style("flex-direction", "column");
+  exportCol.style("gap", "4px");
+  exportCol.style("margin-bottom", "8px");
+
+  ui.pngBtn = createButton("Save PNG");
+  ui.pngBtn.parent(exportCol);
+  ui.pngBtn.mousePressed(() => saveWithSnapshot("mode1-concentric-trace", "png"));
+  styleButton(ui.pngBtn);
+
+  ui.jpgBtn = createButton("Save JPEG");
+  ui.jpgBtn.parent(exportCol);
+  ui.jpgBtn.mousePressed(() => saveWithSnapshot("mode1-concentric-trace", "jpg"));
+  styleButton(ui.jpgBtn);
+
+  ui.printBtn = createButton("Print");
+  ui.printBtn.parent(exportCol);
+  ui.printBtn.mousePressed(printCanvasImage);
+  styleButton(ui.printBtn);
+
+  ui.emailBtn = createButton("Email draft");
+  ui.emailBtn.parent(exportCol);
+  ui.emailBtn.mousePressed(openEmailDraft);
+  styleButton(ui.emailBtn);
+
+  // Display
+  createDiv("Display").parent(panel).style("margin-bottom", "4px");
+
+  ui.guideChk = createCheckbox(" Show hover guide", showGuide);
+  ui.guideChk.parent(panel);
+  ui.guideChk.changed(() => showGuide = ui.guideChk.checked());
+  styleCheckbox(ui.guideChk);
+
+  ui.setBoxChk = createCheckbox(" Show set boundary boxes", showSetBoxes);
+  ui.setBoxChk.parent(panel);
+  ui.setBoxChk.changed(() => showSetBoxes = ui.setBoxChk.checked());
+  styleCheckbox(ui.setBoxChk);
+
+  createDiv("Structure opacity").parent(panel).style("margin-top", "6px");
+  ui.opacitySlider = createSlider(15, 100, 100, 1);
+  ui.opacitySlider.parent(panel);
+  styleSlider(ui.opacitySlider);
+  ui.opacitySlider.input(() => {
+    shapeOpacity = ui.opacitySlider.value() / 100;
+  });
+
+  createDiv("Trace brush size").parent(panel).style("margin-top", "6px");
+  ui.brushSlider = createSlider(1, 14, brushSize, 1);
+  ui.brushSlider.parent(panel);
+  styleSlider(ui.brushSlider);
+  ui.brushSlider.input(() => {
+    brushSize = ui.brushSlider.value();
+  });
+
+  const hint = createDiv(
+    "Edit mode: click square rings to remove or restore them. " +
+    "Trace mode: draw on top of the remaining composition."
+  );
+  hint.parent(panel);
+  hint.style("margin-top", "8px");
+  hint.style("color", "#666");
+  hint.style("line-height", "1.35");
+}
+
+//////////////////////////////
+// Structure generation
+//////////////////////////////
+function regenerateStructure() {
+  squareSets = [];
+  userStrokes = [];
+  redoStack = [];
+  isDrawing = false;
+  currentStroke = [];
+
+  const count = setGridCount;
+  const totalGap = GAP_BETWEEN_SETS * (count - 1);
+  const usableW = width - OUTER_MARGIN * 2 - totalGap;
+  const usableH = height - OUTER_MARGIN * 2 - totalGap;
+  const setSize = min(usableW / count, usableH / count);
+
+  const totalGridW = setSize * count + GAP_BETWEEN_SETS * (count - 1);
+  const totalGridH = setSize * count + GAP_BETWEEN_SETS * (count - 1);
+  const startX = (width - totalGridW) / 2;
+  const startY = (height - totalGridH) / 2;
+
+  for (let row = 0; row < count; row++) {
+    for (let col = 0; col < count; col++) {
+      const x = startX + col * (setSize + GAP_BETWEEN_SETS);
+      const y = startY + row * (setSize + GAP_BETWEEN_SETS);
+      squareSets.push(new ConcentricSquareSet(x, y, setSize, recursionDepth));
+    }
+  }
+}
+
+function restoreAllSquares() {
+  for (const s of squareSets) {
+    s.restoreAll();
+  }
+}
+
+//////////////////////////////
+// Drawing
+//////////////////////////////
+function drawStructure() {
+  for (const s of squareSets) {
+    s.display();
+  }
+}
+
+function drawUserStrokes() {
+  if (!userStrokes.length) return;
+
+  push();
+  noFill();
+  stroke(COLOR_TRACE);
+  strokeWeight(brushSize);
+  strokeCap(ROUND);
+  strokeJoin(ROUND);
+
+  for (const strokePts of userStrokes) {
+    if (strokePts.length < 2) continue;
+    beginShape();
+    for (const p of strokePts) vertex(p.x, p.y);
+    endShape();
+  }
+  pop();
+
+  if (isDrawing && currentStroke.length > 1) {
+    push();
+    noFill();
+    stroke(COLOR_TRACE);
+    strokeWeight(brushSize);
+    strokeCap(ROUND);
+    strokeJoin(ROUND);
+    beginShape();
+    for (const p of currentStroke) vertex(p.x, p.y);
+    endShape();
+    pop();
+  }
+}
+
+function drawHoverFeedback() {
+  if (!showGuide || !isMouseInsideCanvas()) return;
+
+  const hit = getSquareUnderMouse(mouseX, mouseY);
+  if (!hit) return;
+
+  if (APP_MODE === "edit") {
+    push();
+    noFill();
+    stroke(0);
+    strokeWeight(2);
+    drawingContext.setLineDash([8, 5]);
+    rect(hit.rect.x, hit.rect.y, hit.rect.s, hit.rect.s);
+    pop();
+  }
+}
+
+function drawTraceCursor() {
+  if (!isMouseInsideCanvas()) return;
+
+  push();
+  noFill();
+  stroke(0);
+  strokeWeight(1.2);
+  circle(mouseX, mouseY, brushSize * 2 + 8);
+  noStroke();
+  fill(0);
+  circle(mouseX, mouseY, 3);
+  pop();
+}
+
+//////////////////////////////
+// Mouse
+//////////////////////////////
+function mousePressed() {
+  if (!isMouseInsideCanvas()) return;
+
+  if (APP_MODE === "edit") {
+    const hit = getSquareUnderMouse(mouseX, mouseY);
+    if (hit) {
+      hit.set.toggleLevel(hit.levelIndex);
+    }
+    return;
+  }
+
+  if (APP_MODE === "trace") {
+    isDrawing = true;
+    currentStroke = [{ x: mouseX, y: mouseY }];
+    redoStack = [];
+  }
+}
+
+function mouseDragged() {
+  if (!isMouseInsideCanvas()) return;
+  if (APP_MODE !== "trace") return;
+  if (!isDrawing) return;
+
+  const last = currentStroke[currentStroke.length - 1];
+  const d = dist(mouseX, mouseY, last.x, last.y);
+
+  if (d > 1.5) {
+    currentStroke.push({ x: mouseX, y: mouseY });
+  }
+}
+
+function mouseReleased() {
+  if (APP_MODE !== "trace") return;
+  if (!isDrawing) return;
+
+  isDrawing = false;
+  if (currentStroke.length > 1) {
+    userStrokes.push(currentStroke);
+  }
+  currentStroke = [];
+}
+
+//////////////////////////////
+// Keyboard
+//////////////////////////////
+function keyPressed() {
+  if (key === "T" || key === "t") APP_MODE = "trace";
+  if (key === "E" || key === "e") APP_MODE = "edit";
+  if (key === "R" || key === "r") regenerateStructure();
+  if (key === "S" || key === "s") saveCanvas("mode1-concentric-trace", "png");
+  if (key === "J" || key === "j") saveJPG();
+  if (key === "P" || key === "p") printCanvasImage();
+
+  if (key === "Z" || key === "z") undoStroke();
+  if (key === "Y" || key === "y") redoStroke();
+
+  if (keyCode === BACKSPACE) {
+    userStrokes = [];
+    redoStack = [];
+    currentStroke = [];
+    return false;
+  }
+}
+
+//////////////////////////////
+// Helpers
+//////////////////////////////
+function isMouseInsideCanvas() {
+  return mouseX >= 0 && mouseX <= width && mouseY >= 0 && mouseY <= height;
+}
+
+function undoStroke() {
+  if (isDrawing) return;
+  if (userStrokes.length === 0) return;
+  redoStack.push(userStrokes.pop());
+}
+
+function redoStroke() {
+  if (isDrawing) return;
+  if (redoStack.length === 0) return;
+  userStrokes.push(redoStack.pop());
+}
+
+function saveJPG() {
+  saveCanvas("mode1-concentric-trace", "jpg");
+}
+
+function printCanvasImage() {
+  const dataUrl = canvas.toDataURL("image/png");
+  const w = window.open("", "_blank");
+  if (!w) return;
+
+  w.document.write(`
+    <html>
+      <head>
+        <title>Print Composition</title>
+        <style>
+          html, body {
+            margin: 0;
+            padding: 0;
+            background: white;
+          }
+          img {
+            width: 100%;
+            display: block;
+          }
+        </style>
+      </head>
+      <body>
+        <img src="${dataUrl}" onload="window.print(); setTimeout(() => window.close(), 200);" />
+      </body>
+    </html>
+  `);
+  w.document.close();
+}
+
+function openEmailDraft() {
+  const subject = encodeURIComponent("MODE Concentric Squares Trace");
+  const body = encodeURIComponent(
+    "I created a traced arrangement of concentric squares.\n\nPlease attach the saved PNG/JPEG manually before sending."
+  );
+  window.location.href = `mailto:?subject=${subject}&body=${body}`;
+}
+
+function getSquareUnderMouse(mx, my) {
+  let bestHit = null;
+
+  for (const s of squareSets) {
+    const hit = s.hitTest(mx, my);
+    if (hit) {
+      if (!bestHit || hit.levelIndex > bestHit.levelIndex) {
+        bestHit = hit;
+      }
+    }
+  }
+  return bestHit;
+}
+
+//////////////////////////////
+// ConcentricSquareSet
+//////////////////////////////
+class ConcentricSquareSet {
+  constructor(x, y, size, depth) {
+    this.x = x;
+    this.y = y;
+    this.size = size;
+    this.depth = depth;
+
+    this.levels = [];
+    this.active = [];
+
+    this.buildLevels();
+  }
+
+  buildLevels() {
+    this.levels = [];
+    this.active = [];
+
+    const maxInset = this.size * 0.36;
+    const step = this.depth === 1 ? 0 : maxInset / (this.depth - 1);
+
+    for (let i = 0; i < this.depth; i++) {
+      const inset = i * step;
+      const s = this.size - inset * 2;
+      const x = this.x + inset;
+      const y = this.y + inset;
+
+      this.levels.push({ x, y, s, inset });
+      this.active.push(true);
+    }
+  }
+
+  restoreAll() {
+    for (let i = 0; i < this.active.length; i++) this.active[i] = true;
+  }
+
+  toggleLevel(idx) {
+    if (idx < 0 || idx >= this.active.length) return;
+    this.active[idx] = !this.active[idx];
+  }
+
+  display() {
+    push();
+
+    noStroke();
+    fill(255, 255 * shapeOpacity);
+    rect(this.x, this.y, this.size, this.size);
+
+    if (showSetBoxes) {
+      noFill();
+      stroke(0, 60);
+      strokeWeight(1);
+      rect(this.x, this.y, this.size, this.size);
+    }
+
+    noFill();
+    stroke(COLOR_LINE);
+    strokeWeight(2);
+
+    for (let i = 0; i < this.levels.length; i++) {
+      if (!this.active[i]) continue;
+      const r = this.levels[i];
+      stroke(0, 255 * shapeOpacity);
+      rect(r.x, r.y, r.s, r.s);
+    }
+
+    pop();
+  }
+
+  hitTest(mx, my) {
+    for (let i = this.levels.length - 1; i >= 0; i--) {
+      const r = this.levels[i];
+      const onOuter = pointNearRectStroke(mx, my, r.x, r.y, r.s, r.s, 10);
+      if (!onOuter) continue;
+
+      return {
+        set: this,
+        levelIndex: i,
+        rect: r
+      };
+    }
+    return null;
+  }
+}
+
+//////////////////////////////
+// Geometry
+//////////////////////////////
+function pointNearRectStroke(px, py, x, y, s, h, tol) {
+  const w = s;
+  const hh = h;
+
+  const insideExpanded =
+    px >= x - tol && px <= x + w + tol &&
+    py >= y - tol && py <= y + hh + tol;
+
+  const insideShrunk =
+    px >= x + tol && px <= x + w - tol &&
+    py >= y + tol && py <= y + hh - tol;
+
+  return insideExpanded && !insideShrunk;
+}
+  </script>
+</body>
+</html>

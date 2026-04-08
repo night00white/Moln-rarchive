@@ -1,0 +1,53 @@
+[
+  {
+    "id": "desordres",
+    "title": "(Dés)Ordres ((Dis)Orders)",
+    "artist": "Vera Molnar",
+    "medium": "Benson plotter drawing on paper",
+    "surfaceSize": "27.5 × 27.5 in.",
+    "date": "1974",
+    "editionInfo": "Unique plotter drawing",
+    "inventoryNumber": "Molnar-1974-01b",
+    "algorithm": "Rule-based generative system introducing controlled disorder into a predefined grid; deviations in line placement and orientation are governed by programmed randomness",
+    "tracingType": "Plotter-generated drawing following algorithmic instructions",
+    "dimensions": "27.5 × 27.5 in. (unframed)",
+    "image": "./desordres.png",
+    "description": "In this series, she creates a pattern of concentric squares which is randomly disrupted in order to highlight the contrast between order and disorder and create tensions in the ortogonal structure, as if the squares were subject to a vibrating force.",
+    "interactionType": "p5-tracing",
+    "p5jsUrl": "./drawing1-local.html"
+  },
+  {
+    "id": "quatre-elements",
+    "title": "Quatre éléments distribués au hasard",
+    "artist": "Vera Molnar",
+    "medium": "Graphite pencil and adhesive plastic film on cardboard",
+    "surfaceSize": "Square",
+    "date": "1959",
+    "editionInfo": "Unique work",
+    "inventoryNumber": "AM 2008-189",
+    "algorithm": "Rule-based combinatorial system using a limited set of geometric elements (four basic units), distributed through controlled randomness",
+    "tracingType": "Manual tracing / collage-based construction following predefined geometric rules",
+    "dimensions": "75 × 75 cm",
+    "image": "./truchet-study.png",
+    "description": "Hasard (chance) functions as a controlled variable: while the system and directions are predefined, the distribution of elements introduces calculated randomness.",
+    "interactionType": "p5-tracing",
+    "p5jsUrl": "./drawing2-local.html"
+  },
+  {
+    "id": "signes",
+    "title": "Signes sans Signification B (Meaningless Signs)",
+    "artist": "Vera Molnar",
+    "medium": "Drawing / Collage / Work on paper",
+    "surfaceSize": "20 × 20 cm",
+    "date": "1997",
+    "editionInfo": "Unique work",
+    "inventoryNumber": "Not specified",
+    "algorithm": "Rule-based generative system exploring paired geometric structures through repetition and variation",
+    "tracingType": "Ink-based manual execution following predefined generative rules",
+    "dimensions": "7 9/10 × 7 9/10 in (20 × 20 cm)",
+    "image": "./Signes sans Signification B (Meaningless Signs).png",
+    "description": "A study of geometric pairings where repeated marks and controlled deviation create a rhythmic visual language.",
+    "interactionType": "p5-tracing",
+    "p5jsUrl": "./drawing3-local.html"
+  }
+]

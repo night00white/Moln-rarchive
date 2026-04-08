@@ -1,4 +1,5 @@
 // --- JAVASCRIPT APP LOGIC ---
+(function () {
 
 /* * IMPORTANT: REPLACE THIS URL 
  * To display your actual artwork, upload your image to a public service (like Imgur, GitHub Gist, or a personal server) 
@@ -8,7 +9,7 @@
 const GEOMETRIC_ART_URL = 'https://placehold.co/600x600/000000/FFFFFF?text=SYSTEMATIC+GRID+PLACEHOLDER';
 
 // --- 1. DATA (Moner Archive Content) ---
-const archiveData = [
+const legacyArchiveData = [
     { 
         id: 101, 
         title: "Grid Study: Nested Recursion", 
@@ -140,7 +141,7 @@ function renderCollection(dataToRender) {
 function handleSearch() {
     const query = searchInput.value.toLowerCase().trim();
     
-    const filteredData = archiveData.filter(item => {
+    const filteredData = legacyArchiveData.filter(item => {
         return item.title.toLowerCase().includes(query) ||
                item.medium.toLowerCase().includes(query) ||
                String(item.date).includes(query) ||
@@ -216,10 +217,67 @@ function handleBackToArchive() {
 // --- 5. INITIALIZATION ---
 
 function init() {
-    renderCollection(archiveData);
-    searchInput.addEventListener('input', handleSearch);
-    backButton.addEventListener('click', handleBackToArchive);
+    if (!collectionList) return;
+    renderCollection(legacyArchiveData);
+    if (searchInput) {
+        searchInput.addEventListener('input', handleSearch);
+    }
+    if (backButton) {
+        backButton.addEventListener('click', handleBackToArchive);
+    }
     console.log("Moner Computational Archive initialized.");
 }
 
 document.addEventListener('DOMContentLoaded', init);
+
+// --- 6. ARCHIVE PIPELINE (JSON Loading) ---
+
+window.ArchivePipeline = {
+    async loadArtworks() {
+        const response = await fetch('./artworks.json');
+        if (!response.ok) throw new Error('Failed to load artworks.json');
+        return response.json();
+    },
+
+    getCurrentWork(artworks) {
+        const params = new URLSearchParams(window.location.search);
+        const workId = params.get('work');
+        if (!workId) return null;
+        return artworks.find(a => a.id === workId) || null;
+    },
+
+    createSessionRecord({ workId, name, email, notes, workTitle, workImage, workImages, inputId }) {
+        const imageList = Array.isArray(workImages) && workImages.length
+            ? workImages
+            : (workImage ? [workImage] : []);
+        return {
+            sessionId: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+            workId,
+            workTitle,
+            workImage,
+            workImages: imageList,
+            inputId,
+            visitorName: name,
+            visitorEmail: email,
+            notes,
+            timestamp: new Date().toISOString()
+        };
+    },
+
+    saveRecordToLocalStorage(record) {
+        const key = `archive_session_${record.sessionId}`;
+        localStorage.setItem(key, JSON.stringify(record));
+    },
+
+    downloadRecordAsJSON(record, filename) {
+        const blob = new Blob([JSON.stringify(record, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+};
+
+})();

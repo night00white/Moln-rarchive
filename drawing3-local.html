@@ -1,0 +1,1115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drawing 3 Local Sketch</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <script>
+/**
+ * MODE 1 — 4-point crossing cell generator
+ *
+ * Interaction:
+ *   1. Choose grid size: 1x1 ... 6x6
+ *   2. In each cell, select:
+ *      - one BLUE point on TOP or BOTTOM
+ *      - one RED point on LEFT or RIGHT
+ *   3. The system generates:
+ *      - the opposite BLUE point
+ *      - the opposite RED point
+ *   4. The cell becomes a 4-point crossing open polyline
+ *   5. After all cells are complete, user traces the arrangement
+ *
+ * Visual rule:
+ *   BLUE = top/bottom family
+ *   RED  = left/right family
+ *
+ * Keys:
+ *   T = toggle Trace mode
+ *   M = toggle Point Selection mode
+ *   R = reset all cells
+ *   S = save PNG
+ *   J = save JPEG
+ *   Z = undo last stroke
+ *   Y = redo last stroke
+ *   Backspace = clear all traces
+ */
+
+//////////////////////////////
+// Grid configuration
+//////////////////////////////
+let GRID_SIZE = 3; // 1..6
+const GRID_PADDING = 40;
+
+const CANVAS_W = 700;
+const CANVAS_H = 700;
+
+//////////////////////////////
+// Visual styling
+//////////////////////////////
+const COLOR_BG = "#FFFFFF";
+const COLOR_CELL = "#FFFFFF";
+const COLOR_BLUE = "#1f4ed8";
+const COLOR_RED = "#d62728";
+
+//////////////////////////////
+// Controls
+//////////////////////////////
+let TRACE_MODE = false;
+let POINT_MODE = true;
+let SHOW_REFERENCE = true;
+let SHOW_DOT_GRID = false;
+let SHOW_GRID = true;
+let SHOW_POINTS = true;
+let USE_COLOR = true;
+
+// Opacity (0..1)
+let gridOpacity = 0.55;
+let referenceOpacity = 0.85;
+
+// Cursor
+let brushSize = 9;
+
+// Precision tracing params
+let startSnapRadius = 55;
+let dragMaxRadius = 140;
+let stepPx = 1.6;
+let forwardOnly = true;
+let backtrackAllowance = 0.01;
+
+// Point placement
+let edgeSnapThreshold = 18;
+
+//////////////////////////////
+// Global state
+//////////////////////////////
+let tiles = [];
+let tileSize = 0;
+
+// Global user strokes
+let userStrokes = [];
+let redoStack = [];
+
+// Current stroke lock
+let lockedTileIndex = -1;
+let lockedPolyline = null;
+let lockedMeta = null;
+let isDrawing = false;
+
+// Track stroke progress
+let lastT = null;
+
+//////////////////////////////
+// Layout/UI
+//////////////////////////////
+let ui = {};
+let layout = {};
+let cnv;
+
+function setup() {
+  pixelDensity(2);
+  angleMode(RADIANS);
+  buildLayout();
+  regenerate();
+}
+
+function buildLayout() {
+  document.body.style.margin = "0";
+  document.body.style.padding = "0";
+  document.body.style.background = "#ffffff";
+  document.body.style.fontFamily = "Arial, Helvetica, sans-serif";
+  document.body.style.color = "#111";
+
+  // Main app wrapper
+  layout.app = createDiv();
+  layout.app.style("width", "100%");
+  layout.app.style("height", "100%");
+  layout.app.style("max-width", "100%");
+  layout.app.style("margin", "0");
+  layout.app.style("padding", "8px");
+  layout.app.style("display", "flex");
+  layout.app.style("flex-direction", "column");
+  layout.app.style("box-sizing", "border-box");
+
+  // Top instruction bar
+  layout.topBar = createDiv();
+  layout.topBar.parent(layout.app);
+  layout.topBar.style("margin-bottom", "8px");
+  layout.topBar.style("padding", "10px 12px");
+  layout.topBar.style("background", "#fff");
+  layout.topBar.style("border", "1px solid #d9d9d9");
+  layout.topBar.style("border-radius", "10px");
+  layout.topBar.style("box-sizing", "border-box");
+  layout.topBar.style("box-shadow", "0 1px 2px rgba(0,0,0,0.04)");
+
+  const topTitle = createDiv("<b>Instructions</b>");
+  topTitle.parent(layout.topBar);
+  topTitle.style("font-size", "16px");
+  topTitle.style("margin-bottom", "6px");
+
+  const topText = createDiv(
+    "1. Choose grid size. " +
+    "2. In each cell, click one <span style='color:#1f4ed8; font-weight:600;'>BLUE</span> point on top/bottom and one " +
+    "<span style='color:#d62728; font-weight:600;'>RED</span> point on left/right. " +
+    "3. Opposite points are generated automatically. " +
+    "4. After all cells are complete, switch to trace mode."
+  );
+  topText.parent(layout.topBar);
+  topText.style("font-size", "13px");
+  topText.style("line-height", "1.5");
+  topText.style("color", "#333");
+
+  // Main row
+  layout.row = createDiv();
+  layout.row.parent(layout.app);
+  layout.row.style("display", "flex");
+  layout.row.style("gap", "8px");
+  layout.row.style("flex", "1");
+  layout.row.style("min-height", "0");
+  layout.row.style("align-items", "stretch");
+  layout.row.style("box-sizing", "border-box");
+
+  // Left controls
+  layout.uiWrap = createDiv();
+  layout.uiWrap.parent(layout.row);
+  const isTablet = window.innerWidth <= 1024;
+  const sidebarWidth = isTablet ? 180 : 220;
+  layout.uiWrap.style("width", `${sidebarWidth}px`);
+  layout.uiWrap.style("flex", `0 0 ${sidebarWidth}px`);
+  layout.uiWrap.style("min-height", "0");
+  layout.uiWrap.style("display", "flex");
+  layout.uiWrap.style("overflow", "hidden");
+
+  buildUI(layout.uiWrap);
+
+  // Right canvas
+  layout.canvasWrap = createDiv();
+  layout.canvasWrap.parent(layout.row);
+  layout.canvasWrap.style("flex", "1");
+  layout.canvasWrap.style("background", "#fff");
+  layout.canvasWrap.style("padding", "8px");
+  layout.canvasWrap.style("border", "1px solid #d9d9d9");
+  layout.canvasWrap.style("border-radius", "8px");
+  layout.canvasWrap.style("box-shadow", "0 1px 2px rgba(0,0,0,0.04)");
+  layout.canvasWrap.style("box-sizing", "border-box");
+  layout.canvasWrap.style("min-height", "0");
+  layout.canvasWrap.style("height", "100%");
+  layout.canvasWrap.style("display", "flex");
+  layout.canvasWrap.style("align-items", "center");
+  layout.canvasWrap.style("justify-content", "center");
+  layout.canvasWrap.style("overflow", "hidden");
+
+  cnv = createCanvas(CANVAS_W, CANVAS_H);
+  cnv.parent(layout.canvasWrap);
+  cnv.style("display", "block");
+  cnv.style("width", `min(100%, ${CANVAS_W}px)`);
+  cnv.style("height", "auto");
+  cnv.style("border", "1px solid #dcdcdc");
+  cnv.style("border-radius", "6px");
+  cnv.style("background", "#fff");
+  cnv.style("max-height", "100%");
+}
+
+function styleButton(btn) {
+  btn.style("background", "#fff");
+  btn.style("color", "#111");
+  btn.style("border", "1px solid #cfcfcf");
+  btn.style("border-radius", "8px");
+  btn.style("padding", "8px 12px");
+  btn.style("cursor", "pointer");
+  btn.style("font-size", "12px");
+  btn.style("transition", "all 0.15s ease");
+  btn.style("width", "100%");
+  btn.style("box-sizing", "border-box");
+  btn.style("text-align", "left");
+}
+
+function styleSlider(slider) {
+  slider.style("width", "100%");
+  slider.style("accent-color", "#000");
+}
+
+function sendSnapshotToParent() {
+  if (!cnv || !cnv.elt) return;
+  try {
+    const dataUrl = getCroppedDataUrl();
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "archive:snapshot", dataUrl }, "*");
+    }
+  } catch (error) {
+    // Ignore snapshot failures.
+  }
+}
+
+function getCroppedDataUrl() {
+  const canvas = cnv && cnv.elt;
+  if (!canvas) return "";
+  const ctx = canvas.getContext("2d");
+  const { width, height } = canvas;
+  const imageData = ctx.getImageData(0, 0, width, height);
+  const data = imageData.data;
+
+  let minX = width;
+  let minY = height;
+  let maxX = 0;
+  let maxY = 0;
+  let found = false;
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = (y * width + x) * 4;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      const a = data[idx + 3];
+      if (a > 0 && (r < 245 || g < 245 || b < 245)) {
+        found = true;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (!found) return canvas.toDataURL("image/png");
+
+  const padding = 12;
+  minX = Math.max(0, minX - padding);
+  minY = Math.max(0, minY - padding);
+  maxX = Math.min(width - 1, maxX + padding);
+  maxY = Math.min(height - 1, maxY + padding);
+
+  const cropW = maxX - minX + 1;
+  const cropH = maxY - minY + 1;
+  const temp = document.createElement("canvas");
+  temp.width = cropW;
+  temp.height = cropH;
+  const tctx = temp.getContext("2d");
+  tctx.drawImage(canvas, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
+  return temp.toDataURL("image/png");
+}
+
+function saveWithSnapshot(filename, format) {
+  sendSnapshotToParent();
+  saveCanvas(filename, format);
+}
+
+function regenerate() {
+  tiles = [];
+  userStrokes = [];
+  redoStack = [];
+
+  lockedTileIndex = -1;
+  lockedPolyline = null;
+  lockedMeta = null;
+  isDrawing = false;
+  lastT = null;
+
+  TRACE_MODE = false;
+  POINT_MODE = true;
+
+  const usableSpace = min(width, height) - GRID_PADDING * 2;
+  tileSize = floor(usableSpace / GRID_SIZE);
+
+  const gridPixelSize = tileSize * GRID_SIZE;
+  const startX = (width - gridPixelSize) / 2;
+  const verticalOffset = 28;
+  const startY = (height - gridPixelSize) / 2 + verticalOffset;
+
+  for (let j = 0; j < GRID_SIZE; j++) {
+    for (let i = 0; i < GRID_SIZE; i++) {
+      const x = startX + i * tileSize;
+      const y = startY + j * tileSize;
+      tiles.push(new TriLineShape(x, y, tileSize));
+    }
+  }
+
+  updateCompletionLabel();
+}
+
+function allTilesComplete() {
+  for (const t of tiles) {
+    if (!t.isComplete()) return false;
+  }
+  return true;
+}
+
+function updateCompletionLabel() {
+  if (!ui.progressLabel) return;
+  const done = tiles.filter(t => t.isComplete()).length;
+  ui.progressLabel.html(`Completed cells: ${done} / ${tiles.length}`);
+}
+
+function draw() {
+  background(COLOR_BG);
+
+  if (SHOW_DOT_GRID) drawDotGrid(10, 2, 0.10);
+
+  if (SHOW_GRID) {
+    for (const tile of tiles) tile.displayCell(gridOpacity);
+  }
+
+  if (SHOW_REFERENCE) {
+    for (const tile of tiles) tile.displayReference(referenceOpacity);
+  }
+
+  if (SHOW_POINTS) {
+    for (const tile of tiles) tile.displayPoints();
+  }
+
+  if (POINT_MODE) {
+    drawPlacementPreview();
+  }
+
+  drawUserStrokes();
+
+  if (TRACE_MODE) {
+    noCursor();
+    drawMagneticCursorPerCell();
+  } else {
+    cursor(CROSS);
+  }
+}
+
+//////////////////////////////
+// UI
+//////////////////////////////
+function buildUI(parentDiv) {
+  const panel = createDiv();
+  panel.parent(parentDiv);
+  panel.style("width", "100%");
+  panel.style("height", "100%");
+  panel.style("height", "auto");
+  panel.style("flex", "1");
+  panel.style("min-height", "0");
+  panel.style("padding", "14px");
+  panel.style("background", "#fff");
+  panel.style("border", "1px solid #d9d9d9");
+  panel.style("border-radius", "10px");
+  panel.style("box-shadow", "0 1px 2px rgba(0,0,0,0.04)");
+  panel.style("font-family", "Arial, Helvetica, sans-serif");
+  panel.style("font-size", "12px");
+  panel.style("line-height", "1.4");
+  panel.style("color", "#222");
+  panel.style("box-sizing", "border-box");
+  panel.style("display", "flex");
+  panel.style("flex-direction", "column");
+  panel.style("overflow", "auto");
+
+  const title = createDiv("<b>Controls</b>");
+  title.parent(panel);
+  title.style("font-size", "15px");
+  title.style("margin-bottom", "12px");
+
+  createDiv("Grid size").parent(panel).style("margin-bottom", "4px");
+  ui.gridSize = createSlider(1, 6, GRID_SIZE, 1);
+  ui.gridSize.parent(panel);
+  styleSlider(ui.gridSize);
+  ui.gridSize.input(() => {
+    GRID_SIZE = ui.gridSize.value();
+    ui.gridLabel.html(`${GRID_SIZE} × ${GRID_SIZE}`);
+    regenerate();
+  });
+
+  ui.gridLabel = createDiv(`${GRID_SIZE} × ${GRID_SIZE}`);
+  ui.gridLabel.parent(panel);
+  ui.gridLabel.style("margin", "6px 0 12px 0");
+  ui.gridLabel.style("color", "#555");
+
+  const modeRow = createDiv();
+  modeRow.parent(panel);
+  modeRow.style("display", "flex");
+  modeRow.style("flex-direction", "column");
+  modeRow.style("gap", "8px");
+  modeRow.style("margin-bottom", "12px");
+
+  ui.pointModeBtn = createButton("Point Mode");
+  ui.pointModeBtn.parent(modeRow);
+  ui.pointModeBtn.mousePressed(() => {
+    POINT_MODE = true;
+    TRACE_MODE = false;
+  });
+  styleButton(ui.pointModeBtn);
+
+  ui.traceBtn = createButton("Trace Mode");
+  ui.traceBtn.parent(modeRow);
+  ui.traceBtn.mousePressed(() => {
+    if (allTilesComplete()) {
+      TRACE_MODE = true;
+      POINT_MODE = false;
+    }
+  });
+  styleButton(ui.traceBtn);
+
+  ui.progressLabel = createDiv("Completed cells: 0 / 0");
+  ui.progressLabel.parent(panel);
+  ui.progressLabel.style("margin-bottom", "12px");
+  ui.progressLabel.style("font-weight", "600");
+
+  const actionRow1 = createDiv();
+  actionRow1.parent(panel);
+  actionRow1.style("display", "flex");
+  actionRow1.style("flex-direction", "column");
+  actionRow1.style("gap", "8px");
+  actionRow1.style("margin-bottom", "14px");
+
+  ui.regenBtn = createButton("Reset");
+  ui.regenBtn.parent(actionRow1);
+  ui.regenBtn.mousePressed(regenerate);
+  styleButton(ui.regenBtn);
+
+  ui.saveBtn = createButton("Save PNG");
+  ui.saveBtn.parent(actionRow1);
+  ui.saveBtn.mousePressed(() => saveWithSnapshot("mode1-fourpoint-trace", "png"));
+  styleButton(ui.saveBtn);
+
+  ui.jpgBtn = createButton("Save JPG");
+  ui.jpgBtn.parent(actionRow1);
+  ui.jpgBtn.mousePressed(() => saveWithSnapshot("mode1-fourpoint-trace", "jpg"));
+  styleButton(ui.jpgBtn);
+
+  const section1 = createDiv("<b>Display</b>");
+  section1.parent(panel);
+  section1.style("margin", "10px 0 8px 0");
+
+  ui.refChk = createCheckbox(" Show reference lines", SHOW_REFERENCE);
+  ui.refChk.parent(panel);
+  ui.refChk.changed(() => (SHOW_REFERENCE = ui.refChk.checked()));
+
+  ui.gridChk = createCheckbox(" Show cell boundaries", SHOW_GRID);
+  ui.gridChk.parent(panel);
+  ui.gridChk.changed(() => (SHOW_GRID = ui.gridChk.checked()));
+
+  ui.pointChk = createCheckbox(" Show edge points", SHOW_POINTS);
+  ui.pointChk.parent(panel);
+  ui.pointChk.changed(() => (SHOW_POINTS = ui.pointChk.checked()));
+
+  ui.colorChk = createCheckbox(" Use coloring", USE_COLOR);
+  ui.colorChk.parent(panel);
+  ui.colorChk.changed(() => (USE_COLOR = ui.colorChk.checked()));
+
+  ui.dotChk = createCheckbox(" Dot grid", SHOW_DOT_GRID);
+  ui.dotChk.parent(panel);
+  ui.dotChk.changed(() => (SHOW_DOT_GRID = ui.dotChk.checked()));
+
+  const section2 = createDiv("<b>Tracing</b>");
+  section2.parent(panel);
+  section2.style("margin", "14px 0 8px 0");
+
+  createDiv("Grid opacity").parent(panel).style("margin-top", "6px");
+  ui.gridOp = createSlider(0, 100, Math.round(gridOpacity * 100), 1);
+  ui.gridOp.parent(panel);
+  styleSlider(ui.gridOp);
+  ui.gridOp.input(() => (gridOpacity = ui.gridOp.value() / 100));
+
+  createDiv("Reference opacity").parent(panel).style("margin-top", "8px");
+  ui.refOp = createSlider(0, 100, Math.round(referenceOpacity * 100), 1);
+  ui.refOp.parent(panel);
+  styleSlider(ui.refOp);
+  ui.refOp.input(() => (referenceOpacity = ui.refOp.value() / 100));
+
+  createDiv("Step size along line (px)").parent(panel).style("margin-top", "8px");
+  ui.step = createSlider(1, 5, Math.round(stepPx * 10), 1);
+  ui.step.parent(panel);
+  styleSlider(ui.step);
+  ui.step.input(() => (stepPx = ui.step.value() / 10));
+
+  ui.fwdChk = createCheckbox(" Forward only tracing", forwardOnly);
+  ui.fwdChk.parent(panel);
+  ui.fwdChk.style("margin-top", "8px");
+  ui.fwdChk.changed(() => (forwardOnly = ui.fwdChk.checked()));
+
+  createDiv("Backtrack allowance").parent(panel).style("margin-top", "8px");
+  ui.back = createSlider(0, 5, Math.round(backtrackAllowance * 100), 1);
+  ui.back.parent(panel);
+  styleSlider(ui.back);
+  ui.back.input(() => (backtrackAllowance = ui.back.value() / 100));
+
+  createDiv("Brush halo size").parent(panel).style("margin-top", "8px");
+  ui.brush = createSlider(4, 20, brushSize, 1);
+  ui.brush.parent(panel);
+  styleSlider(ui.brush);
+  ui.brush.input(() => (brushSize = ui.brush.value()));
+}
+
+//////////////////////////////
+// Keyboard
+//////////////////////////////
+function keyPressed() {
+  if (key === "T" || key === "t") {
+    if (allTilesComplete()) {
+      TRACE_MODE = !TRACE_MODE;
+      POINT_MODE = !TRACE_MODE;
+    }
+  }
+
+  if (key === "M" || key === "m") {
+    POINT_MODE = true;
+    TRACE_MODE = false;
+  }
+
+  if (key === "R" || key === "r") regenerate();
+  if (key === "S" || key === "s") saveCanvas("mode1-fourpoint-trace", "png");
+  if (key === "J" || key === "j") saveCanvas("mode1-fourpoint-trace", "jpg");
+
+  if (key === "Z" || key === "z") undoStroke();
+  if (key === "Y" || key === "y") redoStroke();
+
+  if (keyCode === BACKSPACE) {
+    userStrokes = [];
+    redoStack = [];
+    return false;
+  }
+}
+
+//////////////////////////////
+// Mouse
+//////////////////////////////
+function mousePressed() {
+  if (!isMouseInsideCanvas()) return;
+
+  if (POINT_MODE) {
+    handlePointPlacement();
+    return;
+  }
+
+  if (!TRACE_MODE) return;
+
+  const idx = tileIndexAt(mouseX, mouseY);
+  if (idx < 0) return;
+  if (!tiles[idx].isComplete()) return;
+
+  const poly = tiles[idx].getPolylineGlobal();
+  const meta = polylineMeta(poly);
+  const res = closestPointOnPolylineWithT({ x: mouseX, y: mouseY }, poly, meta);
+
+  if (res.dist > startSnapRadius) return;
+
+  lockedTileIndex = idx;
+  lockedPolyline = poly;
+  lockedMeta = meta;
+  isDrawing = true;
+  lastT = res.t;
+
+  userStrokes.push([{ x: bestOrPoint(res).x, y: bestOrPoint(res).y }]);
+  redoStack = [];
+}
+
+function bestOrPoint(res) {
+  return res.point;
+}
+
+function handlePointPlacement() {
+  const idx = tileIndexAt(mouseX, mouseY);
+  if (idx < 0) return;
+
+  const tile = tiles[idx];
+  tile.tryAddPoint(mouseX, mouseY);
+  updateCompletionLabel();
+
+  if (allTilesComplete()) {
+    ui.progressLabel.html(`Completed cells: ${tiles.length} / ${tiles.length} — trace ready`);
+  }
+}
+
+function mouseDragged() {
+  if (!TRACE_MODE) return;
+  if (!isMouseInsideCanvas()) return;
+  if (!isDrawing || !lockedPolyline) return;
+  if (userStrokes.length === 0) return;
+
+  const res = closestPointOnPolylineWithT({ x: mouseX, y: mouseY }, lockedPolyline, lockedMeta);
+  if (res.dist > dragMaxRadius) return;
+
+  let tNew = res.t;
+
+  if (forwardOnly && lastT !== null) {
+    const minT = max(0, lastT - backtrackAllowance);
+    if (tNew < minT) tNew = minT;
+  }
+
+  const strokePts = userStrokes[userStrokes.length - 1];
+  if (lastT === null) lastT = tNew;
+
+  const L = lockedMeta.totalLen;
+  const stepT = stepPx / max(1e-6, L);
+  const dir = tNew >= lastT ? 1 : -1;
+
+  let t = lastT;
+  const maxIter = 2000;
+  let iter = 0;
+
+  while ((dir === 1 && t + stepT <= tNew) || (dir === -1 && t - stepT >= tNew)) {
+    t = t + dir * stepT;
+    const p = pointAtT(lockedPolyline, lockedMeta, t);
+    const last = strokePts[strokePts.length - 1];
+    if (dist(last.x, last.y, p.x, p.y) > 0.2) strokePts.push(p);
+    iter++;
+    if (iter > maxIter) break;
+  }
+
+  const pFinal = pointAtT(lockedPolyline, lockedMeta, tNew);
+  const last = strokePts[strokePts.length - 1];
+  if (dist(last.x, last.y, pFinal.x, pFinal.y) > 0.2) strokePts.push(pFinal);
+
+  lastT = tNew;
+}
+
+function mouseReleased() {
+  if (!TRACE_MODE) return;
+
+  if (userStrokes.length > 0) {
+    const s = userStrokes[userStrokes.length - 1];
+    if (s.length < 2) userStrokes.pop();
+  }
+
+  lockedTileIndex = -1;
+  lockedPolyline = null;
+  lockedMeta = null;
+  isDrawing = false;
+  lastT = null;
+}
+
+function isMouseInsideCanvas() {
+  return mouseX >= 0 && mouseX <= width && mouseY >= 0 && mouseY <= height;
+}
+
+//////////////////////////////
+// Cursor / previews
+//////////////////////////////
+function drawPlacementPreview() {
+  if (!isMouseInsideCanvas()) return;
+
+  const idx = tileIndexAt(mouseX, mouseY);
+  if (idx < 0) return;
+
+  const tile = tiles[idx];
+  const preview = tile.getPlacementPreview(mouseX, mouseY);
+  if (!preview) return;
+
+  push();
+  noStroke();
+  fill(tile.nextPickType() === "blue" ? COLOR_BLUE : COLOR_RED);
+  circle(preview.x, preview.y, 7);
+  pop();
+}
+
+function drawMagneticCursorPerCell() {
+  if (!isMouseInsideCanvas()) return;
+
+  let cx = mouseX, cy = mouseY;
+  let strong = false;
+
+  if (isDrawing && lockedPolyline && lockedMeta) {
+    const res = closestPointOnPolylineWithT({ x: mouseX, y: mouseY }, lockedPolyline, lockedMeta);
+    cx = res.point.x;
+    cy = res.point.y;
+    strong = true;
+  } else {
+    const idx = tileIndexAt(mouseX, mouseY);
+    if (idx >= 0 && tiles[idx].isComplete()) {
+      const poly = tiles[idx].getPolylineGlobal();
+      const meta = polylineMeta(poly);
+      const res = closestPointOnPolylineWithT({ x: mouseX, y: mouseY }, poly, meta);
+      if (res.dist <= startSnapRadius) {
+        cx = res.point.x;
+        cy = res.point.y;
+        strong = true;
+      }
+    }
+  }
+
+  push();
+  noFill();
+  stroke(0, strong ? 160 : 70);
+  strokeWeight(1.5);
+  circle(cx, cy, brushSize * 2);
+  fill(0, strong ? 255 : 140);
+  noStroke();
+  circle(cx, cy, 3);
+  pop();
+}
+
+//////////////////////////////
+// Tile picking
+//////////////////////////////
+function tileIndexAt(mx, my) {
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i];
+    if (mx >= t.x && mx <= t.x + t.size && my >= t.y && my <= t.y + t.size) return i;
+  }
+  return -1;
+}
+
+//////////////////////////////
+// Undo/Redo
+//////////////////////////////
+function undoStroke() {
+  if (userStrokes.length === 0) return;
+  redoStack.push(userStrokes.pop());
+}
+
+function redoStroke() {
+  if (redoStack.length === 0) return;
+  userStrokes.push(redoStack.pop());
+}
+
+//////////////////////////////
+// Drawing helpers
+//////////////////////////////
+function drawUserStrokes() {
+  if (userStrokes.length === 0) return;
+  push();
+  noFill();
+  stroke(0);
+  strokeWeight(2.2);
+  strokeCap(ROUND);
+  strokeJoin(ROUND);
+  for (const strokePts of userStrokes) {
+    beginShape();
+    for (const p of strokePts) vertex(p.x, p.y);
+    endShape();
+  }
+  pop();
+}
+
+function drawDotGrid(spacing = 10, dotSize = 2, alpha = 0.12) {
+  push();
+  noStroke();
+  fill(0, floor(255 * alpha));
+  for (let y = 0; y <= height; y += spacing) {
+    for (let x = 0; x <= width; x += spacing) circle(x, y, dotSize);
+  }
+  pop();
+}
+
+//////////////////////////////
+// Geometry
+//////////////////////////////
+function polylineMeta(poly) {
+  const segLens = [];
+  const cumLens = [0];
+  let total = 0;
+  for (let i = 0; i < poly.length - 1; i++) {
+    const a = poly[i], b = poly[i + 1];
+    const L = dist(a.x, a.y, b.x, b.y);
+    segLens.push(L);
+    total += L;
+    cumLens.push(total);
+  }
+  return { segLens, cumLens, totalLen: total };
+}
+
+function closestPointOnPolylineWithT(p, poly, meta) {
+  let best = {
+    dist: Infinity,
+    point: { x: poly[0].x, y: poly[0].y },
+    t: 0
+  };
+
+  const total = max(1e-6, meta.totalLen);
+
+  for (let i = 0; i < poly.length - 1; i++) {
+    const a = poly[i], b = poly[i + 1];
+    const cp = closestPointOnSegment(p, a, b);
+    const d = dist(p.x, p.y, cp.x, cp.y);
+
+    if (d < best.dist) {
+      const alongSeg = dist(a.x, a.y, cp.x, cp.y);
+      const alongTotal = meta.cumLens[i] + alongSeg;
+      best = {
+        dist: d,
+        point: cp,
+        t: constrain(alongTotal / total, 0, 1)
+      };
+    }
+  }
+  return best;
+}
+
+function pointAtT(poly, meta, t) {
+  const total = max(1e-6, meta.totalLen);
+  const target = constrain(t, 0, 1) * total;
+
+  let i = 0;
+  while (i < meta.segLens.length && meta.cumLens[i + 1] < target) i++;
+
+  const a = poly[i];
+  const b = poly[i + 1];
+  const segStart = meta.cumLens[i];
+  const segL = max(1e-6, meta.segLens[i]);
+  const u = constrain((target - segStart) / segL, 0, 1);
+
+  return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u) };
+}
+
+function closestPointOnSegment(p, a, b) {
+  const abx = b.x - a.x, aby = b.y - a.y;
+  const apx = p.x - a.x, apy = p.y - a.y;
+  const ab2 = abx * abx + aby * aby;
+  if (ab2 < 1e-9) return { x: a.x, y: a.y };
+  let t = (apx * abx + apy * aby) / ab2;
+  t = constrain(t, 0, 1);
+  return { x: a.x + abx * t, y: a.y + aby * t };
+}
+
+//////////////////////////////
+// 4-point crossing cell
+//////////////////////////////
+class TriLineShape {
+  constructor(x, y, size) {
+    this.x = x;
+    this.y = y;
+    this.size = size;
+
+    this.blueA = null;
+    this.redA = null;
+
+    this.blueB = null;
+    this.redB = null;
+
+    this.blueEdgeA = null;
+    this.redEdgeA = null;
+    this.blueEdgeB = null;
+    this.redEdgeB = null;
+
+    this.variant = floor(random(3));
+  }
+
+  isComplete() {
+    return !!(this.blueA && this.redA && this.blueB && this.redB);
+  }
+
+  nextPickType() {
+    if (!this.blueA) return "blue";
+    if (!this.redA) return "red";
+    return null;
+  }
+
+  nextInstruction() {
+    if (!this.blueA) return "pick blue";
+    if (!this.redA) return "pick red";
+    return "";
+  }
+
+  displayCell(op01 = 0.6) {
+    push();
+    fill(COLOR_CELL);
+    noStroke();
+    rect(this.x, this.y, this.size, this.size);
+
+    stroke(0, floor(255 * op01));
+    strokeWeight(0.5);
+    noFill();
+    rect(this.x, this.y, this.size, this.size);
+
+    if (!this.isComplete()) {
+      push();
+      noStroke();
+      fill(0, 110);
+      textAlign(CENTER, CENTER);
+      textSize(11);
+      text(this.nextInstruction(), this.x + this.size / 2, this.y + this.size / 2);
+      pop();
+    }
+    pop();
+  }
+
+  displayReference(op01 = 0.8) {
+    if (!this.isComplete()) return;
+
+    const poly = this.getPolylineGlobal();
+
+    push();
+    noFill();
+    stroke(0, floor(255 * op01));
+    strokeWeight(1.6);
+    strokeCap(ROUND);
+    strokeJoin(ROUND);
+
+    beginShape();
+    for (const p of poly) vertex(p.x, p.y);
+    endShape();
+    pop();
+  }
+
+  displayPoints() {
+    const pts = this.getPointsGlobal();
+    if (pts.length === 0) return;
+
+    push();
+    noStroke();
+    for (const p of pts) {
+      fill(USE_COLOR ? p.color : 0);
+      circle(p.x, p.y, 6);
+    }
+    pop();
+  }
+
+  getPointsGlobal() {
+    const out = [];
+
+    if (this.blueA) {
+      const p = this.localToGlobal(this.blueA);
+      out.push({ x: p.x, y: p.y, color: COLOR_BLUE });
+    }
+    if (this.blueB) {
+      const p = this.localToGlobal(this.blueB);
+      out.push({ x: p.x, y: p.y, color: COLOR_BLUE });
+    }
+    if (this.redA) {
+      const p = this.localToGlobal(this.redA);
+      out.push({ x: p.x, y: p.y, color: COLOR_RED });
+    }
+    if (this.redB) {
+      const p = this.localToGlobal(this.redB);
+      out.push({ x: p.x, y: p.y, color: COLOR_RED });
+    }
+
+    return out;
+  }
+
+  getPolylineGlobal() {
+    if (!this.isComplete()) return [];
+
+    const bA = this.localToGlobal(this.blueA);
+    const bB = this.localToGlobal(this.blueB);
+    const rA = this.localToGlobal(this.redA);
+    const rB = this.localToGlobal(this.redB);
+
+    return [bA, bB, rA, rB];
+  }
+
+  localToGlobal(p) {
+    return { x: this.x + p.x, y: this.y + p.y };
+  }
+
+  getPlacementPreview(mx, my) {
+    const local = { x: mx - this.x, y: my - this.y };
+    const type = this.nextPickType();
+    if (!type) return null;
+
+    const snapped = type === "blue"
+      ? this.snapToTopOrBottom(local.x, local.y)
+      : this.snapToLeftOrRight(local.x, local.y);
+
+    if (!snapped) return null;
+    return this.localToGlobal(snapped.point);
+  }
+
+  tryAddPoint(mx, my) {
+    const local = { x: mx - this.x, y: my - this.y };
+
+    if (!this.blueA) {
+      const snapped = this.snapToTopOrBottom(local.x, local.y);
+      if (!snapped) return false;
+
+      this.blueA = snapped.point;
+      this.blueEdgeA = snapped.edge;
+      return true;
+    }
+
+    if (!this.redA) {
+      const snapped = this.snapToLeftOrRight(local.x, local.y);
+      if (!snapped) return false;
+
+      this.redA = snapped.point;
+      this.redEdgeA = snapped.edge;
+
+      this.generateOpposites();
+      return true;
+    }
+
+    return false;
+  }
+
+  generateOpposites() {
+    if (this.blueEdgeA === "top") {
+      this.blueEdgeB = "bottom";
+      this.blueB = {
+        x: constrain(this.blueA.x + random(-this.size * 0.15, this.size * 0.15), 0, this.size),
+        y: this.size
+      };
+    } else {
+      this.blueEdgeB = "top";
+      this.blueB = {
+        x: constrain(this.blueA.x + random(-this.size * 0.15, this.size * 0.15), 0, this.size),
+        y: 0
+      };
+    }
+
+    if (this.redEdgeA === "left") {
+      this.redEdgeB = "right";
+      this.redB = {
+        x: this.size,
+        y: constrain(this.redA.y + random(-this.size * 0.15, this.size * 0.15), 0, this.size)
+      };
+    } else {
+      this.redEdgeB = "left";
+      this.redB = {
+        x: 0,
+        y: constrain(this.redA.y + random(-this.size * 0.15, this.size * 0.15), 0, this.size)
+      };
+    }
+  }
+
+  snapToTopOrBottom(lx, ly) {
+    const nearTop = abs(ly - 0) <= edgeSnapThreshold;
+    const nearBottom = abs(ly - this.size) <= edgeSnapThreshold;
+
+    if (!nearTop && !nearBottom) return null;
+
+    let edge = "top";
+    if (nearTop && nearBottom) {
+      edge = abs(ly - 0) < abs(ly - this.size) ? "top" : "bottom";
+    } else if (nearBottom) {
+      edge = "bottom";
+    }
+
+    return {
+      edge,
+      point: {
+        x: constrain(lx, 0, this.size),
+        y: edge === "top" ? 0 : this.size
+      }
+    };
+  }
+
+  snapToLeftOrRight(lx, ly) {
+    const nearLeft = abs(lx - 0) <= edgeSnapThreshold;
+    const nearRight = abs(lx - this.size) <= edgeSnapThreshold;
+
+    if (!nearLeft && !nearRight) return null;
+
+    let edge = "left";
+    if (nearLeft && nearRight) {
+      edge = abs(lx - 0) < abs(lx - this.size) ? "left" : "right";
+    } else if (nearRight) {
+      edge = "right";
+    }
+
+    return {
+      edge,
+      point: {
+        x: edge === "left" ? 0 : this.size,
+        y: constrain(ly, 0, this.size)
+      }
+    };
+  }
+}
+  </script>
+</body>
+</html>

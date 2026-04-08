@@ -7,7 +7,7 @@
     <style>
         body {
             font-family: Arial, sans-serif;
-            background-color: #f9f9f9;
+            background-color: #f3f4f6;
             color: #333;
             margin: 0;
             padding: 0;
@@ -19,45 +19,140 @@
 
         .home-container {
             text-align: center;
-            padding: 20px;
-            border: 2px solid #000;
-            border-radius: 12px;
+            padding: 28px;
+            border: 4px solid #000;
+            border-radius: 14px;
             background-color: #fff;
-            box-shadow: 4px 4px 0 #000;
-            max-width: 600px;
+            box-shadow: 8px 8px 0 #000;
+            width: 90%;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .home-container form {
+            display: grid;
+            gap: 10px;
+            max-width: 340px;
+            margin: 0 auto;
         }
 
         .home-container h1 {
-            font-size: 24px;
-            margin-bottom: 16px;
+            margin: 0 0 10px;
+            font-size: 30px;
+            line-height: 1.1;
         }
 
-        .home-container p {
-            font-size: 16px;
-            margin-bottom: 24px;
+        .home-container .intro {
+            margin: 0 0 16px;
+            font-size: 14px;
         }
 
-        .home-container a {
-            display: inline-block;
-            padding: 10px 20px;
-            font-size: 16px;
+        .home-container label {
+            font-size: 14px;
+            font-weight: 600;
+            text-align: left;
+        }
+
+        .home-container input[type="text"],
+        .home-container input[type="email"] {
+            width: 100%;
+            padding: 8px 10px;
+            border: 1px solid #000;
+            font-size: 14px;
+            box-sizing: border-box;
+            border-radius: 8px;
+        }
+
+        .consent-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            font-size: 13px;
+            font-weight: 400;
+        }
+
+        .home-container button {
+            width: fit-content;
+            padding: 8px 16px;
+            border: 1px solid #000;
+            background: #000;
             color: #fff;
-            background-color: #000;
-            text-decoration: none;
-            border-radius: 12px;
-            box-shadow: 2px 2px 0 #333;
+            cursor: pointer;
+            font-size: 14px;
+            border-radius: 10px;
+            margin-top: 4px;
         }
 
-        .home-container a:hover {
-            background-color: #333;
+        .home-container button:hover {
+            background: #1f2937;
         }
+
+        #entry-status {
+            margin: 0;
+            min-height: 16px;
+            font-size: 12px;
+            text-align: left;
+        }
+
     </style>
 </head>
 <body>
     <div class="home-container">
         <h1>Welcome to Vera Molnár's Archive</h1>
-        <p>Explore the computational art collection of Vera Molnár, a pioneer in generative art.</p>
-        <a href="index.html">Enter the Archive</a>
+        <p class="intro">Please enter your name, email, and consent to continue.</p>
+
+        <form id="entry-form">
+            <label for="visitor-id">ID</label>
+            <input id="visitor-id" name="id" type="text" required>
+
+            <label for="visitor-name">Name</label>
+            <input id="visitor-name" name="name" type="text" required>
+
+            <label for="visitor-email">Email</label>
+            <input id="visitor-email" name="email" type="email" required>
+
+            <label class="consent-row" for="visitor-terms">
+                <input id="visitor-terms" name="terms" type="checkbox" required>
+                I agree to the terms and consent to archive updates.
+            </label>
+
+            <button type="submit">Submit</button>
+            <p id="entry-status"></p>
+        </form>
     </div>
+    <script>
+        (function () {
+            const form = document.getElementById('entry-form');
+            const nameInput = document.getElementById('visitor-name');
+            const emailInput = document.getElementById('visitor-email');
+            const idInput = document.getElementById('visitor-id');
+            const termsInput = document.getElementById('visitor-terms');
+            const status = document.getElementById('entry-status');
+
+            form.addEventListener('submit', function (event) {
+                event.preventDefault();
+
+                if (!idInput.value.trim() || !nameInput.value.trim() || !emailInput.validity.valid || !termsInput.checked) {
+                    status.textContent = 'Please complete ID, name, email, and consent.';
+                    return;
+                }
+
+                localStorage.setItem('archiveVisitorProfile', JSON.stringify({
+                    id: idInput.value.trim(),
+                    name: nameInput.value.trim(),
+                    email: emailInput.value.trim(),
+                    consent: true,
+                    timestamp: new Date().toISOString()
+                }));
+
+                if (window.location.protocol === 'file:') {
+                    status.textContent = 'Drawings will not load on file://. Open this site via a local server (e.g. http://127.0.0.1:5500/home.html).';
+                    return;
+                }
+
+                window.location.href = 'index.html';
+            });
+        })();
+    </script>
 </body>
 </html>

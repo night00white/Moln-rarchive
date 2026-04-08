@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drawing 2 Local Sketch</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <script>
+// Code adapted from StevesMakerspace
+// Revised layout:
+// - instruction bar on top
+// - left control panel aligned with canvas block height
+// - cleaner spacing and tighter UI
+// - frame-focused interaction
+// - outside of frame slightly blurred
+// - only inside frame can be manipulated
+// - highlighted deletable targets generated automatically
+// - deleting inside frame also deletes connected outside segments
+
+let CANVAS_W = 820;
+let CANVAS_H = 820;
+
+// Base unit
+let size = 20;
+let rez = 0.008;
+
+// Grid manipulator: N multiples of SIZE
+let gridMultiple = 20;
+let GRID_CELLS = gridMultiple;
+let tileSize = size;
+
+// Study controls
+let highlightPercent = 30;
+let autoDeletePercent = 0;
+
+// Features
+let showGrid = false;
+let showTargets = true;
+let dragErase = true;
+let recolorMode = false;
+
+// Visuals
+let bgColor = 235;
+let baseLineColor = 20;
+let targetColor = "#e53935";
+let lineWt = 4;
+let targetLineWt = 5;
+let gridColor = "rgba(0,0,0,0.10)";
+let frameColor = "rgba(220,60,60,0.95)";
+let outsideBlurPx = 3;
+
+// Data
+let allSegments = [];
+
+// Pattern placement
+let patternOffsetX = 0;
+let patternOffsetY = 0;
+let patternW = 0;
+let patternH = 0;
+
+// Focus frame
+let frameX = 0;
+let frameY = 0;
+let frameW = 0;
+let frameH = 0;
+
+// Layers
+let sharpLayer;
+let blurLayer;
+
+// UI
+let ui = {};
+let layout = {};
+let cnv;
+
+function setup() {
+  pixelDensity(2);
+  setupLayout();
+
+  sharpLayer = createGraphics(CANVAS_W, CANVAS_H);
+  blurLayer = createGraphics(CANVAS_W, CANVAS_H);
+
+  regenerateBasePattern();
+  generateHighlightTargets();
+}
+
+function draw() {
+  background(bgColor);
+
+  renderPatternToLayers();
+
+  image(blurLayer, 0, 0);
+
+  push();
+  drawingContext.save();
+  drawingContext.beginPath();
+  drawingContext.rect(frameX, frameY, frameW, frameH);
+  drawingContext.clip();
+  image(sharpLayer, 0, 0);
+  drawingContext.restore();
+  pop();
+
+  if (showGrid) drawGridOverlay();
+  drawFocusFrame();
+  updateStatusText();
+}
+
+//////////////////////////////
+// LAYOUT
+//////////////////////////////
+function setupLayout() {
+  document.body.style.margin = "0";
+  document.body.style.padding = "0";
+  document.body.style.background = "#ffffff";
+  document.body.style.fontFamily = "Arial, Helvetica, sans-serif";
+  document.body.style.color = "#111";
+
+  layout.app = createDiv();
+  layout.app.style("width", "100%");
+  layout.app.style("height", "100%");
+  layout.app.style("max-width", "100%");
+  layout.app.style("margin", "0");
+  layout.app.style("padding", "8px");
+  layout.app.style("display", "flex");
+  layout.app.style("flex-direction", "column");
+  layout.app.style("box-sizing", "border-box");
+
+  // Top instruction bar
+  layout.topBar = createDiv();
+  layout.topBar.parent(layout.app);
+  layout.topBar.style("margin-bottom", "8px");
+  layout.topBar.style("padding", "10px 12px");
+  layout.topBar.style("background", "#fff");
+  layout.topBar.style("border", "1px solid #d9d9d9");
+  layout.topBar.style("border-radius", "8px");
+  layout.topBar.style("box-sizing", "border-box");
+
+  const title = createDiv("<b>Instructions</b>");
+  title.parent(layout.topBar);
+  title.style("font-size", "15px");
+  title.style("margin-bottom", "6px");
+
+  const text = createDiv(
+    "1. Choose <b>SIZE</b> and the grid multiple. " +
+    "2. Generate the pattern and choose a deletion percentage. " +
+    "3. Only the red-highlighted segments can be erased, and only inside the focus frame. " +
+    "4. Erasing inside the frame also removes connected segments outside the frame. " +
+    "5. Save as PNG or JPEG."
+  );
+  text.parent(layout.topBar);
+  text.style("font-size", "12px");
+  text.style("line-height", "1.5");
+  text.style("color", "#333");
+
+  // Main row
+  layout.row = createDiv();
+  layout.row.parent(layout.app);
+  layout.row.style("display", "flex");
+  layout.row.style("gap", "8px");
+  layout.row.style("flex", "1");
+  layout.row.style("min-height", "0");
+  layout.row.style("align-items", "stretch");
+  layout.row.style("box-sizing", "border-box");
+
+  // Left sidebar
+  layout.sidebar = createDiv();
+  layout.sidebar.parent(layout.row);
+  const isTablet = window.innerWidth <= 1024;
+  const sidebarWidth = isTablet ? 180 : 220;
+  layout.sidebar.style("width", `${sidebarWidth}px`);
+  layout.sidebar.style("flex", `0 0 ${sidebarWidth}px`);
+  layout.sidebar.style("min-height", "0");
+  layout.sidebar.style("display", "flex");
+  layout.sidebar.style("overflow", "hidden");
+
+  buildControls(layout.sidebar);
+
+  // Right canvas wrapper
+  layout.canvasWrap = createDiv();
+  layout.canvasWrap.parent(layout.row);
+  layout.canvasWrap.style("flex", "1");
+  layout.canvasWrap.style("display", "flex");
+  layout.canvasWrap.style("align-items", "center");
+  layout.canvasWrap.style("justify-content", "center");
+  layout.canvasWrap.style("background", "#fff");
+  layout.canvasWrap.style("padding", "8px");
+  layout.canvasWrap.style("border", "1px solid #d9d9d9");
+  layout.canvasWrap.style("border-radius", "8px");
+  layout.canvasWrap.style("box-sizing", "border-box");
+  layout.canvasWrap.style("min-height", "0");
+  layout.canvasWrap.style("height", "100%");
+  layout.canvasWrap.style("overflow", "hidden");
+
+  cnv = createCanvas(CANVAS_W, CANVAS_H);
+  cnv.parent(layout.canvasWrap);
+  cnv.style("display", "block");
+  cnv.style("width", `${CANVAS_W}px`);
+  cnv.style("height", `${CANVAS_H}px`);
+  cnv.style("border", "1px solid #e3e3e3");
+  cnv.style("border-radius", "8px");
+  cnv.style("background", "#f8f8f8");
+  cnv.style("box-sizing", "border-box");
+}
+
+function buildControls(parent) {
+  const panel = createDiv();
+  panel.parent(parent);
+  panel.style("width", "100%");
+  panel.style("height", "auto");
+  panel.style("flex", "1");
+  panel.style("min-height", "0");
+  panel.style("display", "flex");
+  panel.style("flex-direction", "column");
+  panel.style("padding", "12px");
+  panel.style("background", "#fff");
+  panel.style("border", "1px solid #d9d9d9");
+  panel.style("border-radius", "12px");
+  panel.style("font-size", "12px");
+  panel.style("line-height", "1.4");
+  panel.style("box-sizing", "border-box");
+  panel.style("overflow", "hidden");
+
+  const content = createDiv();
+  content.parent(panel);
+  content.style("display", "flex");
+  content.style("flex-direction", "column");
+  content.style("gap", "8px");
+  content.style("flex", "1");
+  content.style("min-height", "0");
+  content.style("overflow-y", "auto");
+  content.style("overflow-x", "hidden");
+  content.style("padding-right", "2px");
+
+  const title = createDiv("<b>Controls</b>");
+  title.parent(content);
+  title.style("font-size", "15px");
+  title.style("margin-bottom", "4px");
+
+  createDiv("SIZE").parent(content).style("margin-bottom", "2px");
+  ui.sizeSlider = createSlider(10, 40, size, 1);
+  ui.sizeSlider.parent(content);
+  styleSlider(ui.sizeSlider);
+  ui.sizeSlider.input(() => {
+    size = ui.sizeSlider.value();
+    tileSize = size;
+    updateLabels();
+    regenerateBasePattern();
+  });
+
+  createDiv("Grid multiple (N × SIZE)").parent(content).style("margin", "6px 0 2px 0");
+  ui.gridSlider = createSlider(1, 26, gridMultiple, 1);
+  ui.gridSlider.parent(content);
+  styleSlider(ui.gridSlider);
+  ui.gridSlider.input(() => {
+    gridMultiple = ui.gridSlider.value();
+    GRID_CELLS = gridMultiple;
+    updateLabels();
+    regenerateBasePattern();
+  });
+
+  createDiv("Deletion percentage").parent(content).style("margin", "6px 0 2px 0");
+  ui.highlightSlider = createSlider(0, 100, highlightPercent, 1);
+  ui.highlightSlider.parent(content);
+  styleSlider(ui.highlightSlider);
+  ui.highlightSlider.input(() => {
+    highlightPercent = ui.highlightSlider.value();
+    updateLabels();
+    generateHighlightTargets();
+  });
+
+  createDiv("Auto-delete percentage").parent(content).style("margin", "6px 0 2px 0");
+  ui.autoDeleteSlider = createSlider(0, 100, autoDeletePercent, 1);
+  ui.autoDeleteSlider.parent(content);
+  styleSlider(ui.autoDeleteSlider);
+  ui.autoDeleteSlider.input(() => {
+    autoDeletePercent = ui.autoDeleteSlider.value();
+    updateLabels();
+  });
+
+  ui.info = createDiv("");
+  ui.info.parent(content);
+  ui.info.style("margin", "6px 0 8px 0");
+  ui.info.style("color", "#555");
+  ui.info.style("line-height", "1.45");
+  updateLabels();
+
+  const row1 = createDiv();
+  row1.parent(content);
+  row1.style("display", "flex");
+  row1.style("flex-direction", "column");
+  row1.style("gap", "8px");
+  row1.style("align-items", "stretch");
+
+  ui.regenBtn = createButton("Regenerate");
+  ui.regenBtn.parent(row1);
+  styleButton(ui.regenBtn);
+  ui.regenBtn.mousePressed(regenerateBasePattern);
+
+  ui.autoDeleteBtn = createButton("Auto-delete");
+  ui.autoDeleteBtn.parent(row1);
+  styleButton(ui.autoDeleteBtn);
+  ui.autoDeleteBtn.mousePressed(applyAutoDelete);
+
+  const row2 = createDiv();
+  row2.parent(content);
+  row2.style("display", "flex");
+  row2.style("gap", "6px");
+  row2.style("flex-wrap", "wrap");
+
+  ui.highlightBtn = createButton("Generate targets");
+  ui.highlightBtn.parent(row2);
+  styleButton(ui.highlightBtn);
+  ui.highlightBtn.mousePressed(generateHighlightTargets);
+
+  ui.recolorBtn = createButton("Color mode: OFF");
+  ui.recolorBtn.parent(row2);
+  styleButton(ui.recolorBtn);
+  ui.recolorBtn.mousePressed(() => {
+    recolorMode = !recolorMode;
+    ui.recolorBtn.html(`Color mode: ${recolorMode ? "ON" : "OFF"}`);
+    if (recolorMode) applyRecolorToVisible();
+    else {
+      for (const seg of allSegments) seg.recolor = null;
+    }
+  });
+
+  const row3 = createDiv();
+  row3.parent(content);
+  row3.style("display", "flex");
+  row3.style("gap", "6px");
+  row3.style("flex-wrap", "wrap");
+
+  ui.targetsBtn = createButton("Targets: ON");
+  ui.targetsBtn.parent(row3);
+  styleButton(ui.targetsBtn);
+  ui.targetsBtn.mousePressed(() => {
+    showTargets = !showTargets;
+    ui.targetsBtn.html(`Targets: ${showTargets ? "ON" : "OFF"}`);
+  });
+
+  ui.dragBtn = createButton("Drag erase: ON");
+  ui.dragBtn.parent(row3);
+  styleButton(ui.dragBtn);
+  ui.dragBtn.mousePressed(() => {
+    dragErase = !dragErase;
+    ui.dragBtn.html(`Drag erase: ${dragErase ? "ON" : "OFF"}`);
+  });
+
+  createDiv("Line weight").parent(content).style("margin", "6px 0 2px 0");
+  ui.lineWtSlider = createSlider(10, 80, Math.round(lineWt * 10), 1);
+  ui.lineWtSlider.parent(content);
+  styleSlider(ui.lineWtSlider);
+  ui.lineWtSlider.input(() => {
+    lineWt = ui.lineWtSlider.value() / 10;
+    targetLineWt = lineWt + 1;
+  });
+
+  ui.gridChk = createCheckbox(" Show grid/frame", showGrid);
+  ui.gridChk.parent(content);
+  ui.gridChk.changed(() => {
+    showGrid = ui.gridChk.checked();
+  });
+
+  const row4 = createDiv();
+  row4.parent(content);
+  row4.style("display", "flex");
+  row4.style("gap", "6px");
+  row4.style("flex-wrap", "wrap");
+  row4.style("margin-top", "6px");
+
+  ui.pngBtn = createButton("Save PNG");
+  ui.pngBtn.parent(row4);
+  styleButton(ui.pngBtn);
+  ui.pngBtn.mousePressed(() => saveWithSnapshot("truchet-study", "png"));
+
+  ui.jpgBtn = createButton("Save JPEG");
+  ui.jpgBtn.parent(row4);
+  styleButton(ui.jpgBtn);
+  ui.jpgBtn.mousePressed(() => saveWithSnapshot("truchet-study", "jpg"));
+
+  ui.status = createDiv("");
+  ui.status.parent(panel);
+  ui.status.style("display", "none");
+  ui.status.style("margin-top", "12px");
+  ui.status.style("padding", "10px");
+  ui.status.style("background", "#fafafa");
+  ui.status.style("border", "1px solid #ececec");
+  ui.status.style("border-radius", "8px");
+  ui.status.style("color", "#555");
+  ui.status.style("line-height", "1.45");
+}
+
+function updateLabels() {
+  if (!ui.info) return;
+  ui.info.html(
+    `SIZE: ${size}<br>` +
+    `Grid: ${gridMultiple} × ${gridMultiple}<br>` +
+    `Span: ${gridMultiple * size}<br>` +
+    `Delete: ${highlightPercent}%<br>` +
+    `Auto-delete: ${autoDeletePercent}%`
+  );
+}
+
+function styleButton(btn) {
+  btn.style("background", "#fff");
+  btn.style("color", "#111");
+  btn.style("border", "1px solid #cfcfcf");
+  btn.style("border-radius", "8px");
+  btn.style("padding", "7px 10px");
+  btn.style("cursor", "pointer");
+  btn.style("font-size", "12px");
+  btn.style("line-height", "1.2");
+  btn.style("width", "100%");
+  btn.style("box-sizing", "border-box");
+}
+
+function styleSlider(slider) {
+  slider.style("width", "100%");
+  slider.style("margin", "0");
+}
+
+function sendSnapshotToParent() {
+  if (!cnv || !cnv.elt) return;
+  try {
+    const dataUrl = getCroppedDataUrl();
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "archive:snapshot", dataUrl }, "*");
+    }
+  } catch (error) {
+    // Ignore snapshot failures.
+  }
+}
+
+function getCroppedDataUrl() {
+  const canvas = cnv && cnv.elt;
+  if (!canvas) return "";
+  const ctx = canvas.getContext("2d");
+  const { width, height } = canvas;
+  const imageData = ctx.getImageData(0, 0, width, height);
+  const data = imageData.data;
+
+  let minX = width;
+  let minY = height;
+  let maxX = 0;
+  let maxY = 0;
+  let found = false;
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = (y * width + x) * 4;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      const a = data[idx + 3];
+      if (a > 0 && (r < 245 || g < 245 || b < 245)) {
+        found = true;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (!found) return canvas.toDataURL("image/png");
+
+  const padding = 12;
+  minX = Math.max(0, minX - padding);
+  minY = Math.max(0, minY - padding);
+  maxX = Math.min(width - 1, maxX + padding);
+  maxY = Math.min(height - 1, maxY + padding);
+
+  const cropW = maxX - minX + 1;
+  const cropH = maxY - minY + 1;
+  const temp = document.createElement("canvas");
+  temp.width = cropW;
+  temp.height = cropH;
+  const tctx = temp.getContext("2d");
+  tctx.drawImage(canvas, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
+  return temp.toDataURL("image/png");
+}
+
+function saveWithSnapshot(filename, format) {
+  sendSnapshotToParent();
+  saveCanvas(filename, format);
+}
+
+//////////////////////////////
+// BASE PATTERN
+//////////////////////////////
+function regenerateBasePattern() {
+  allSegments = [];
+  GRID_CELLS = gridMultiple;
+  tileSize = size;
+
+  patternW = GRID_CELLS * tileSize;
+  patternH = GRID_CELLS * tileSize;
+  patternOffsetX = (width - patternW) * 0.5;
+  patternOffsetY = (height - patternH) * 0.5;
+
+  updateFrameRect();
+
+  let nextId = 0;
+
+  for (let gx = 0; gx < GRID_CELLS; gx++) {
+    for (let gy = 0; gy < GRID_CELLS; gy++) {
+      const x = patternOffsetX + gx * tileSize;
+      const y = patternOffsetY + gy * tileSize;
+
+      let c = random(2) < 1 ? 0 : 1;
+
+      let seg;
+      if (c === 0) {
+        seg = makeSegment(nextId++, x, y, x + tileSize, y + tileSize);
+      } else {
+        seg = makeSegment(nextId++, x, y + tileSize, x + tileSize, y);
+      }
+      seg.gx = gx;
+      seg.gy = gy;
+      seg.orientation = c;
+      allSegments.push(seg);
+    }
+  }
+
+  assignPathIds();
+
+  clearAutoDeletes();
+  resetHighlightsOnly();
+  resetUserDeletions();
+  recolorMode = false;
+  if (ui.recolorBtn) ui.recolorBtn.html("Color mode: OFF");
+
+  generateHighlightTargets();
+}
+
+function makeSegment(id, x1, y1, x2, y2) {
+  return {
+    id,
+    x1, y1, x2, y2,
+    gx: -1,
+    gy: -1,
+    orientation: 0,
+    pathId: -1,
+    existsInBasePattern: true,
+    autoDeleted: false,
+    highlighted: false,
+    userDeleted: false,
+    recolor: null,
+    baseColor: color(baseLineColor)
+  };
+}
+
+// Group diagonals that touch corner-to-corner into one path
+function assignPathIds() {
+  const keyToIds = new Map();
+
+  function key(x, y) {
+    return `${round(x * 1000) / 1000},${round(y * 1000) / 1000}`;
+  }
+
+  for (const seg of allSegments) {
+    const k1 = key(seg.x1, seg.y1);
+    const k2 = key(seg.x2, seg.y2);
+
+    if (!keyToIds.has(k1)) keyToIds.set(k1, []);
+    if (!keyToIds.has(k2)) keyToIds.set(k2, []);
+
+    keyToIds.get(k1).push(seg.id);
+    keyToIds.get(k2).push(seg.id);
+  }
+
+  const idToSeg = new Map();
+  for (const seg of allSegments) idToSeg.set(seg.id, seg);
+
+  let nextPathId = 0;
+
+  for (const seg of allSegments) {
+    if (seg.pathId !== -1) continue;
+
+    const stack = [seg.id];
+    seg.pathId = nextPathId;
+
+    while (stack.length > 0) {
+      const curId = stack.pop();
+      const cur = idToSeg.get(curId);
+
+      const endpoints = [
+        key(cur.x1, cur.y1),
+        key(cur.x2, cur.y2)
+      ];
+
+      for (const k of endpoints) {
+        const touchingIds = keyToIds.get(k) || [];
+        for (const otherId of touchingIds) {
+          const other = idToSeg.get(otherId);
+          if (other.pathId === -1) {
+            other.pathId = nextPathId;
+            stack.push(otherId);
+          }
+        }
+      }
+    }
+
+    nextPathId++;
+  }
+}
+
+//////////////////////////////
+// FRAME
+//////////////////////////////
+function updateFrameRect() {
+  frameW = patternW * 0.62;
+  frameH = patternH * 0.62;
+  frameX = patternOffsetX + (patternW - frameW) * 0.5;
+  frameY = patternOffsetY + (patternH - frameH) * 0.5;
+}
+
+function pointInsideFrame(x, y) {
+  return x >= frameX && x <= frameX + frameW &&
+         y >= frameY && y <= frameY + frameH;
+}
+
+//////////////////////////////
+// STATE
+//////////////////////////////
+function clearAutoDeletes() {
+  for (const seg of allSegments) seg.autoDeleted = false;
+}
+
+function resetHighlightsOnly() {
+  for (const seg of allSegments) seg.highlighted = false;
+}
+
+function resetUserDeletions() {
+  for (const seg of allSegments) seg.userDeleted = false;
+}
+
+function isVisible(seg) {
+  return seg.existsInBasePattern && !seg.autoDeleted && !seg.userDeleted;
+}
+
+function applyAutoDelete() {
+  clearAutoDeletes();
+  resetHighlightsOnly();
+  resetUserDeletions();
+
+  const eligible = allSegments.filter(seg => seg.existsInBasePattern);
+  shuffleArray(eligible);
+
+  const count = floor(eligible.length * (autoDeletePercent / 100));
+  for (let i = 0; i < count; i++) {
+    eligible[i].autoDeleted = true;
+  }
+
+  if (recolorMode) applyRecolorToVisible();
+  generateHighlightTargets();
+}
+
+function generateHighlightTargets() {
+  resetHighlightsOnly();
+
+  const eligible = allSegments.filter(seg => isVisible(seg));
+  if (eligible.length === 0) return;
+
+  shuffleArray(eligible);
+
+  const count = highlightPercent > 0
+    ? max(1, floor(eligible.length * (highlightPercent / 100)))
+    : 0;
+
+  for (let i = 0; i < count && i < eligible.length; i++) {
+    eligible[i].highlighted = true;
+  }
+}
+
+function applyRecolorToVisible() {
+  for (const seg of allSegments) {
+    if (isVisible(seg)) {
+      seg.recolor = color(random(40, 220), random(40, 220), random(40, 220));
+    } else {
+      seg.recolor = null;
+    }
+  }
+}
+
+//////////////////////////////
+// DRAWING
+//////////////////////////////
+function renderPatternToLayers() {
+  sharpLayer.clear();
+  sharpLayer.background(bgColor);
+
+  for (const seg of allSegments) {
+    if (!isVisible(seg)) continue;
+
+    const drawAsTarget = showTargets && seg.highlighted;
+
+    sharpLayer.push();
+    sharpLayer.noFill();
+    sharpLayer.strokeCap(ROUND);
+    sharpLayer.strokeJoin(ROUND);
+
+    if (drawAsTarget) {
+      sharpLayer.stroke(targetColor);
+      sharpLayer.strokeWeight(targetLineWt);
+    } else {
+      sharpLayer.stroke(seg.recolor ? seg.recolor : seg.baseColor);
+      sharpLayer.strokeWeight(lineWt);
+    }
+
+    sharpLayer.line(seg.x1, seg.y1, seg.x2, seg.y2);
+    sharpLayer.pop();
+  }
+
+  blurLayer.clear();
+  blurLayer.image(sharpLayer, 0, 0);
+  blurLayer.drawingContext.filter = `blur(${outsideBlurPx}px)`;
+  blurLayer.image(sharpLayer, 0, 0);
+  blurLayer.drawingContext.filter = "none";
+
+  blurLayer.push();
+  blurLayer.noStroke();
+  blurLayer.fill(255, 255, 255, 35);
+  blurLayer.rect(0, 0, width, frameY);
+  blurLayer.rect(0, frameY, frameX, frameH);
+  blurLayer.rect(frameX + frameW, frameY, width - (frameX + frameW), frameH);
+  blurLayer.rect(0, frameY + frameH, width, height - (frameY + frameH));
+  blurLayer.pop();
+}
+
+function drawGridOverlay() {
+  push();
+  stroke(gridColor);
+  strokeWeight(1);
+
+  for (let i = 0; i <= GRID_CELLS; i++) {
+    const px = patternOffsetX + i * tileSize;
+    const py = patternOffsetY + i * tileSize;
+    line(px, patternOffsetY, px, patternOffsetY + patternH);
+    line(patternOffsetX, py, patternOffsetX + patternW, py);
+  }
+
+  noFill();
+  stroke("rgba(0,0,0,0.2)");
+  rect(patternOffsetX, patternOffsetY, patternW, patternH);
+  pop();
+}
+
+function drawFocusFrame() {
+  push();
+  noFill();
+  stroke(frameColor);
+  strokeWeight(2);
+  rect(frameX, frameY, frameW, frameH);
+  pop();
+}
+
+//////////////////////////////
+// INTERACTION
+//////////////////////////////
+function mousePressed() {
+  tryEraseAt(mouseX, mouseY);
+}
+
+function mouseDragged() {
+  if (dragErase) tryEraseAt(mouseX, mouseY);
+}
+
+function tryEraseAt(mx, my) {
+  if (!pointInsideFrame(mx, my)) return;
+
+  for (const seg of allSegments) {
+    if (!seg.highlighted) continue;
+    if (!isVisible(seg)) continue;
+
+    const d = pointToSegmentDistance(mx, my, seg.x1, seg.y1, seg.x2, seg.y2);
+    if (d < max(8, targetLineWt + 3)) {
+      eraseWholePath(seg.pathId);
+      break;
+    }
+  }
+
+  if (recolorMode) applyRecolorToVisible();
+}
+
+function eraseWholePath(pathId) {
+  for (const seg of allSegments) {
+    if (seg.pathId === pathId) {
+      seg.userDeleted = true;
+    }
+  }
+}
+
+//////////////////////////////
+// STATUS
+//////////////////////////////
+function updateStatusText() {
+  if (!ui.status) return;
+
+  const total = allSegments.length;
+  const visibleCount = allSegments.filter(s => isVisible(s)).length;
+  const autoDeletedCount = allSegments.filter(s => s.autoDeleted).length;
+  const highlightedCount = allSegments.filter(s => s.highlighted && isVisible(s)).length;
+  const userDeletedCount = allSegments.filter(s => s.userDeleted).length;
+
+  ui.status.html(
+    `Base segments: ${total}<br>` +
+    `Visible now: ${visibleCount}<br>` +
+    `Auto-deleted: ${autoDeletedCount}<br>` +
+    `Highlighted targets: ${highlightedCount}<br>` +
+    `User-deleted: ${userDeletedCount}`
+  );
+}
+
+//////////////////////////////
+// KEYS
+//////////////////////////////
+function keyPressed() {
+  if (key === "r" || key === "R") regenerateBasePattern();
+  if (key === "a" || key === "A") applyAutoDelete();
+  if (key === "g" || key === "G") generateHighlightTargets();
+
+  if (key === "c" || key === "C") {
+    recolorMode = !recolorMode;
+    if (ui.recolorBtn) ui.recolorBtn.html(`Color mode: ${recolorMode ? "ON" : "OFF"}`);
+    if (recolorMode) applyRecolorToVisible();
+    else for (const seg of allSegments) seg.recolor = null;
+  }
+
+  if (key === "h" || key === "H") {
+    showTargets = !showTargets;
+    if (ui.targetsBtn) ui.targetsBtn.html(`Targets: ${showTargets ? "ON" : "OFF"}`);
+  }
+
+  if (key === "d" || key === "D") {
+    dragErase = !dragErase;
+    if (ui.dragBtn) ui.dragBtn.html(`Drag erase: ${dragErase ? "ON" : "OFF"}`);
+  }
+
+  if (key === "s" || key === "S") saveCanvas("truchet-study", "png");
+  if (key === "j" || key === "J") saveCanvas("truchet-study", "jpg");
+
+  if (keyCode === BACKSPACE) {
+    resetUserDeletions();
+    if (recolorMode) applyRecolorToVisible();
+    return false;
+  }
+}
+
+//////////////////////////////
+// HELPERS
+//////////////////////////////
+function pointToSegmentDistance(px, py, x1, y1, x2, y2) {
+  const A = px - x1;
+  const B = py - y1;
+  const C = x2 - x1;
+  const D = y2 - y1;
+
+  const dot = A * C + B * D;
+  const lenSq = C * C + D * D;
+  let param = -1;
+
+  if (lenSq !== 0) param = dot / lenSq;
+
+  let xx, yy;
+  if (param < 0) {
+    xx = x1;
+    yy = y1;
+  } else if (param > 1) {
+    xx = x2;
+    yy = y2;
+  } else {
+    xx = x1 + param * C;
+    yy = y1 + param * D;
+  }
+
+  const dx = px - xx;
+  const dy = py - yy;
+  return sqrt(dx * dx + dy * dy);
+}
+
+function shuffleArray(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = floor(random(i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+}
+  </script>
+</body>
+</html>
