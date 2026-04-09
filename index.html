@@ -212,6 +212,7 @@
             display: flex;
             justify-content: flex-end;
             padding-top: var(--space-sm);
+            gap: 8px;
         }
 
         .artwork-tile img,
@@ -845,6 +846,8 @@
             </div>
             <div class="session-actions section">
                 <button id="download-all-records" class="btn" type="button">Download All Records</button>
+                <button id="import-records-btn" class="btn" type="button">Import JSON</button>
+                <input id="import-records-input" type="file" accept="application/json" style="display:none;" />
             </div>
         </div>
         <div class="icon-dock">
@@ -984,6 +987,7 @@
     </div>
 
 
+    <script src="./app-storage.js"></script>
     <script src="./main.js"></script>
     <script>
         let archiveData = [];
@@ -993,6 +997,8 @@
         const collectionGrid = document.getElementById('collection-grid');
         const sessionRecords = document.getElementById('session-records');
         const downloadAllRecordsBtn = document.getElementById('download-all-records');
+        const importRecordsBtn = document.getElementById('import-records-btn');
+        const importRecordsInput = document.getElementById('import-records-input');
         const searchInput = document.getElementById('search-input');
         
         const tracingWindowTitle = document.getElementById('tracing-window-title');
@@ -1005,6 +1011,10 @@
         const overlayText = document.getElementById('overlay-text');
         const startArtworkBtn = document.getElementById('start-artwork-btn');
         const finishSessionBtn = document.getElementById('finish-session-btn');
+
+        const storage = window.AppStorage || null;
+        const DRAFT_KEY = 'archive_session_draft';
+        const LAST_WORK_KEY = 'archive_last_work';
 
         let pendingSessionDrawings = [];
 
@@ -1019,6 +1029,23 @@
             if (!path) return '';
             if (String(path).startsWith('data:')) return path;
             return encodeURI(path);
+        }
+
+        function readDraft() {
+            try {
+                const raw = localStorage.getItem(DRAFT_KEY);
+                return raw ? JSON.parse(raw) : null;
+            } catch (error) {
+                return null;
+            }
+        }
+
+        function writeDraft(draft) {
+            localStorage.setItem(DRAFT_KEY, JSON.stringify(draft || {}));
+        }
+
+        function clearDraft() {
+            localStorage.removeItem(DRAFT_KEY);
         }
 
         function getRecordImages(record) {
@@ -1059,16 +1086,13 @@
         }
 
         function buildSessionInputId(profile) {
-            const baseName = profile && (profile.name || profile.id) ? (profile.name || profile.id) : 'visitor';
+            const baseName = profile && profile.name ? profile.name : 'visitor';
             const now = new Date();
             const stamp = [
                 now.getFullYear(),
                 String(now.getMonth() + 1).padStart(2, '0'),
                 String(now.getDate()).padStart(2, '0')
-            ].join('') + '-' +
-                String(now.getHours()).padStart(2, '0') +
-                String(now.getMinutes()).padStart(2, '0') +
-                String(now.getSeconds()).padStart(2, '0');
+            ].join('');
             return `${baseName}-${stamp}`;
         }
 
@@ -1135,7 +1159,11 @@
             renderCollection(filteredData);
         }
 
-        function getAllSessionRecords() {
+        async function getAllSessionRecords() {
+            if (storage && storage.loadRecords) {
+                return storage.loadRecords();
+            }
+
             const records = [];
             for (let i = 0; i < localStorage.length; i += 1) {
                 const key = localStorage.key(i);
@@ -1151,9 +1179,9 @@
             return records.sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')));
         }
 
-        function renderSessionRecords() {
+        async function renderSessionRecords() {
             if (!sessionRecords) return;
-            const records = getAllSessionRecords();
+            const records = await getAllSessionRecords();
             if (!records.length) {
                 sessionRecords.innerHTML = '<p style="grid-column: span 3; text-align: center; font-size: 13px; padding-top: 10px;">No session records saved yet.</p>';
                 return;
@@ -1205,7 +1233,7 @@
 
             host.innerHTML = `
                 <div class="field-label">Session Record</div>
-                <input id="record-input-id" class="control-range" type="text" placeholder="Input ID" style="padding:6px;" />
+                <input id="record-input-id" class="control-range" type="text" placeholder="Input ID" style="padding:6px;" readonly />
                 <input id="record-name" class="control-range" type="text" placeholder="Name" style="padding:6px;" />
                 <input id="record-email" class="control-range" type="email" placeholder="Email" style="padding:6px;" />
                 <label class="checkbox-label"><input id="record-download" type="checkbox"> Download JSON after save</label>
@@ -1219,6 +1247,7 @@
             const inputIdEl = document.getElementById('record-input-id');
             const nameEl = document.getElementById('record-name');
             const emailEl = document.getElementById('record-email');
+            const draft = readDraft();
             if (inputIdEl) {
                 inputIdEl.value = buildSessionInputId(profile);
             }
@@ -1229,9 +1258,25 @@
                 emailEl.value = profile.email;
             }
 
-            saveBtn.addEventListener('click', () => {
-                const inputId = (document.getElementById('record-input-id').value || '').trim()
-                    || (profile && profile.id ? profile.id : '');
+            if (draft && draft.workId === artwork.id) {
+                if (nameEl && draft.name) nameEl.value = draft.name;
+                if (emailEl && draft.email) emailEl.value = draft.email;
+            }
+
+            const draftHandler = () => {
+                writeDraft({
+                    workId: artwork.id,
+                    name: nameEl ? nameEl.value.trim() : '',
+                    email: emailEl ? emailEl.value.trim() : ''
+                });
+            };
+
+            if (inputIdEl) inputIdEl.addEventListener('input', draftHandler);
+            if (nameEl) nameEl.addEventListener('input', draftHandler);
+            if (emailEl) emailEl.addEventListener('input', draftHandler);
+
+            saveBtn.addEventListener('click', async () => {
+                const inputId = buildSessionInputId(profile);
                 const name = (document.getElementById('record-name').value || '').trim()
                     || (profile && profile.name ? profile.name : '');
                 const email = (document.getElementById('record-email').value || '').trim()
@@ -1248,14 +1293,28 @@
                     workImages: pendingSessionDrawings.slice()
                 });
 
-                window.ArchivePipeline.saveRecordToLocalStorage(record);
-                if (shouldDownload) {
-                    window.ArchivePipeline.downloadRecordAsJSON(record, `${record.workId}-${record.sessionId}.json`);
+                if (storage && storage.saveRecord) {
+                    await storage.saveRecord(record);
+                } else {
+                    window.ArchivePipeline.saveRecordToLocalStorage(record);
+                }
+
+                if (shouldDownload && storage && storage.exportRecords) {
+                    await storage.exportRecords([record]);
+                } else if (shouldDownload) {
+                    const stamp = (storage && storage.getTimestampString)
+                        ? storage.getTimestampString()
+                        : String(Date.now());
+                    window.ArchivePipeline.downloadRecordAsJSON(
+                        record,
+                        `${record.workId || 'record'}-${stamp}.json`
+                    );
                 }
 
                 status.textContent = `Saved session ${record.sessionId}`;
                 renderSessionRecords();
                 pendingSessionDrawings = [];
+                clearDraft();
             });
         }
 
@@ -1263,6 +1322,7 @@
             const url = new URL(window.location.href);
             url.searchParams.set('work', workId);
             window.history.replaceState({}, '', url.toString());
+            localStorage.setItem(LAST_WORK_KEY, workId);
         }
 
         function handleArtworkSelection(artwork) {
@@ -1311,14 +1371,15 @@
             }
 
             if (finishSessionBtn) {
-                finishSessionBtn.onclick = () => {
+                finishSessionBtn.onclick = async () => {
                     const inputIdEl = document.getElementById('record-input-id');
                     const nameEl = document.getElementById('record-name');
                     const emailEl = document.getElementById('record-email');
+                    const profile = getVisitorProfile();
 
                     if (window.ArchivePipeline) {
                         const record = window.ArchivePipeline.createSessionRecord({
-                            inputId: inputIdEl ? inputIdEl.value : '',
+                            inputId: buildSessionInputId(profile),
                             name: nameEl ? nameEl.value : '',
                             email: emailEl ? emailEl.value : '',
                             workId: artwork.id,
@@ -1326,9 +1387,14 @@
                             workImage: getTracingSnapshotData() || artwork.image || '',
                             workImages: pendingSessionDrawings.slice()
                         });
-                        window.ArchivePipeline.saveRecordToLocalStorage(record);
+                        if (storage && storage.saveRecord) {
+                            await storage.saveRecord(record);
+                        } else {
+                            window.ArchivePipeline.saveRecordToLocalStorage(record);
+                        }
                         renderSessionRecords();
                         pendingSessionDrawings = [];
+                        clearDraft();
                     }
 
                     window.location.href = 'index.html';
@@ -1382,21 +1448,52 @@
 
                 renderSessionRecords();
                 if (downloadAllRecordsBtn) {
-                    downloadAllRecordsBtn.addEventListener('click', () => {
-                        const records = getAllSessionRecords();
+                    downloadAllRecordsBtn.addEventListener('click', async () => {
+                        const records = await getAllSessionRecords();
                         if (!records.length || !window.ArchivePipeline) return;
+                        if (storage && storage.exportRecords) {
+                            await storage.exportRecords(records);
+                            return;
+                        }
+                        const stamp = storage && storage.getTimestampString
+                            ? storage.getTimestampString()
+                            : String(Date.now());
                         window.ArchivePipeline.downloadRecordAsJSON(
                             { records },
-                            `session-records-${Date.now()}.json`
+                            `session-records-${stamp}.json`
                         );
+                    });
+                }
+
+                if (importRecordsBtn && importRecordsInput) {
+                    importRecordsBtn.addEventListener('click', () => {
+                        importRecordsInput.click();
+                    });
+
+                    importRecordsInput.addEventListener('change', async (event) => {
+                        const file = event.target.files && event.target.files[0];
+                        if (!file) return;
+                        const text = await file.text();
+                        if (storage && storage.importRecordsFromJson) {
+                            await storage.importRecordsFromJson(text);
+                        }
+                        renderSessionRecords();
+                        importRecordsInput.value = '';
                     });
                 }
 
                 const requestedWork = window.ArchivePipeline
                     ? window.ArchivePipeline.getCurrentWork(archiveData)
                     : null;
+                const lastWorkId = localStorage.getItem(LAST_WORK_KEY);
+
                 if (requestedWork) {
                     handleArtworkSelection(requestedWork);
+                } else if (lastWorkId) {
+                    const lastWork = archiveData.find((item) => String(item.id) === String(lastWorkId));
+                    if (lastWork) {
+                        handleArtworkSelection(lastWork);
+                    }
                 }
             } catch (error) {
                 console.error('[index] Failed to initialize artworks from ./artworks.json');

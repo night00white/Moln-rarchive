@@ -102,9 +102,6 @@
         <p class="intro">Please enter your name, email, and consent to continue.</p>
 
         <form id="entry-form">
-            <label for="visitor-id">ID</label>
-            <input id="visitor-id" name="id" type="text" required>
-
             <label for="visitor-name">Name</label>
             <input id="visitor-name" name="name" type="text" required>
 
@@ -125,20 +122,18 @@
             const form = document.getElementById('entry-form');
             const nameInput = document.getElementById('visitor-name');
             const emailInput = document.getElementById('visitor-email');
-            const idInput = document.getElementById('visitor-id');
             const termsInput = document.getElementById('visitor-terms');
             const status = document.getElementById('entry-status');
 
             form.addEventListener('submit', function (event) {
                 event.preventDefault();
 
-                if (!idInput.value.trim() || !nameInput.value.trim() || !emailInput.validity.valid || !termsInput.checked) {
-                    status.textContent = 'Please complete ID, name, email, and consent.';
+                if (!nameInput.value.trim() || !emailInput.validity.valid || !termsInput.checked) {
+                    status.textContent = 'Please complete name, email, and consent.';
                     return;
                 }
 
                 localStorage.setItem('archiveVisitorProfile', JSON.stringify({
-                    id: idInput.value.trim(),
                     name: nameInput.value.trim(),
                     email: emailInput.value.trim(),
                     consent: true,

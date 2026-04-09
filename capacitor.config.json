@@ -1,0 +1,6 @@
+{
+  "appId": "com.molnar.archive",
+  "appName": "Molnar Archive",
+  "webDir": ".",
+  "bundledWebRuntime": false
+}
