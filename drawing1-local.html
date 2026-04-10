@@ -44,6 +44,7 @@
 //////////////////////////////
 const CANVAS_W = 900;
 const CANVAS_H = 900;
+const MIN_CANVAS_SIZE = 280;
 const OUTER_MARGIN = 48;
 const GAP_BETWEEN_SETS = 28;
 
@@ -80,8 +81,8 @@ let isDrawing = false;
 let currentStroke = [];
 
 let brushSize = 4;
-let showGuide = true;
-let showSetBoxes = true;
+let showGuide = false;
+let showSetBoxes = false;
 let shapeOpacity = 1.0;
 
 //////////////////////////////
@@ -91,18 +92,38 @@ let ui = {};
 let layout = {};
 let cnv;
 
+function getCanvasSize() {
+  const fallback = Math.min(CANVAS_W, CANVAS_H);
+  const canvasWrapEl = layout.canvasWrap && layout.canvasWrap.elt;
+  if (!canvasWrapEl) return fallback;
+
+  const rect = canvasWrapEl.getBoundingClientRect();
+  const availableWidth = Math.floor(rect.width - 16);
+  const availableHeight = Math.floor(rect.height - 16);
+  const size = Math.min(
+    CANVAS_W,
+    availableWidth > 0 ? availableWidth : fallback,
+    availableHeight > 0 ? availableHeight : fallback
+  );
+
+  return Math.max(MIN_CANVAS_SIZE, size);
+}
+
 function setup() {
-  pixelDensity(2);
+  pixelDensity(1);
+  noSmooth();
   buildLayout();
   regenerateStructure();
 }
 
 function draw() {
+  clear();
   background(COLOR_BG);
+  drawingContext.setLineDash([]);
+  drawingContext.lineDashOffset = 0;
 
   drawStructure();
   drawUserStrokes();
-  drawHoverFeedback();
 
   if (APP_MODE === "trace") {
     noCursor();
@@ -195,14 +216,16 @@ function buildLayout() {
   layout.canvasWrap.style("justify-content", "center");
   layout.canvasWrap.style("overflow", "hidden");
 
-  cnv = createCanvas(CANVAS_W, CANVAS_H);
+  const canvasSize = getCanvasSize();
+  cnv = createCanvas(canvasSize, canvasSize);
   cnv.parent(layout.canvasWrap);
   cnv.style("display", "block");
-  cnv.style("width", `min(100%, ${CANVAS_W}px)`);
-  cnv.style("height", "auto");
+  cnv.style("width", `${canvasSize}px`);
+  cnv.style("height", `${canvasSize}px`);
   cnv.style("border", "1px solid #eee");
   cnv.style("border-radius", "6px");
   cnv.style("background", "#fff");
+  cnv.style("max-width", "100%");
   cnv.style("max-height", "100%");
 }
 
@@ -223,12 +246,13 @@ function styleCheckbox(el) {
 
 function styleSlider(slider) {
   slider.style("width", "100%");
+  slider.style("accent-color", "#000");
 }
 
 function sendSnapshotToParent() {
   if (!cnv || !cnv.elt) return;
   try {
-    const dataUrl = getCroppedDataUrl();
+    const dataUrl = cnv.elt.toDataURL("image/png");
     if (window.parent && window.parent !== window) {
       window.parent.postMessage({ type: "archive:snapshot", dataUrl }, "*");
     }
@@ -236,6 +260,11 @@ function sendSnapshotToParent() {
     // Ignore snapshot failures.
   }
 }
+
+window.addEventListener("message", (event) => {
+  if (!event || !event.data || event.data.type !== "archive:request-snapshot") return;
+  sendSnapshotToParent();
+});
 
 function getCroppedDataUrl() {
   const canvas = cnv && cnv.elt;
@@ -453,15 +482,7 @@ function buildUI(parentDiv) {
   // Display
   createDiv("Display").parent(panel).style("margin-bottom", "4px");
 
-  ui.guideChk = createCheckbox(" Show hover guide", showGuide);
-  ui.guideChk.parent(panel);
-  ui.guideChk.changed(() => showGuide = ui.guideChk.checked());
-  styleCheckbox(ui.guideChk);
-
-  ui.setBoxChk = createCheckbox(" Show set boundary boxes", showSetBoxes);
-  ui.setBoxChk.parent(panel);
-  ui.setBoxChk.changed(() => showSetBoxes = ui.setBoxChk.checked());
-  styleCheckbox(ui.setBoxChk);
+  // Guides disabled to avoid extra lines.
 
   createDiv("Structure opacity").parent(panel).style("margin-top", "6px");
   ui.opacitySlider = createSlider(15, 100, 100, 1);
@@ -498,22 +519,24 @@ function regenerateStructure() {
   redoStack = [];
   isDrawing = false;
   currentStroke = [];
+  clear();
+  background(COLOR_BG);
 
   const count = setGridCount;
   const totalGap = GAP_BETWEEN_SETS * (count - 1);
   const usableW = width - OUTER_MARGIN * 2 - totalGap;
   const usableH = height - OUTER_MARGIN * 2 - totalGap;
-  const setSize = min(usableW / count, usableH / count);
+  const setSize = floor(min(usableW / count, usableH / count));
 
   const totalGridW = setSize * count + GAP_BETWEEN_SETS * (count - 1);
   const totalGridH = setSize * count + GAP_BETWEEN_SETS * (count - 1);
-  const startX = (width - totalGridW) / 2;
-  const startY = (height - totalGridH) / 2;
+  const startX = round((width - totalGridW) / 2);
+  const startY = round((height - totalGridH) / 2);
 
   for (let row = 0; row < count; row++) {
     for (let col = 0; col < count; col++) {
-      const x = startX + col * (setSize + GAP_BETWEEN_SETS);
-      const y = startY + row * (setSize + GAP_BETWEEN_SETS);
+      const x = round(startX + col * (setSize + GAP_BETWEEN_SETS));
+      const y = round(startY + row * (setSize + GAP_BETWEEN_SETS));
       squareSets.push(new ConcentricSquareSet(x, y, setSize, recursionDepth));
     }
   }
@@ -762,10 +785,10 @@ class ConcentricSquareSet {
     const step = this.depth === 1 ? 0 : maxInset / (this.depth - 1);
 
     for (let i = 0; i < this.depth; i++) {
-      const inset = i * step;
-      const s = this.size - inset * 2;
-      const x = this.x + inset;
-      const y = this.y + inset;
+      const inset = round(i * step);
+      const s = max(1, round(this.size - inset * 2));
+      const x = round(this.x + inset);
+      const y = round(this.y + inset);
 
       this.levels.push({ x, y, s, inset });
       this.active.push(true);
@@ -783,6 +806,7 @@ class ConcentricSquareSet {
 
   display() {
     push();
+    drawingContext.setLineDash([]);
 
     noStroke();
     fill(255, 255 * shapeOpacity);
@@ -797,13 +821,15 @@ class ConcentricSquareSet {
 
     noFill();
     stroke(COLOR_LINE);
-    strokeWeight(2);
+    strokeWeight(1);
+    strokeCap(SQUARE);
+    strokeJoin(MITER);
 
     for (let i = 0; i < this.levels.length; i++) {
       if (!this.active[i]) continue;
       const r = this.levels[i];
       stroke(0, 255 * shapeOpacity);
-      rect(r.x, r.y, r.s, r.s);
+      rect(r.x + 0.5, r.y + 0.5, r.s - 1, r.s - 1);
     }
 
     pop();

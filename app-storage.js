@@ -171,6 +171,22 @@
     return { added: merged.length - existing.length };
   }
 
+  async function clearRecords() {
+    if (!isNative() || !Filesystem) {
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith("archive_session_")) {
+          keys.push(key);
+        }
+      }
+      keys.forEach((key) => localStorage.removeItem(key));
+      return;
+    }
+
+    await writeRecordsFile([]);
+  }
+
   function getSettings() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -191,6 +207,7 @@
     loadRecords,
     exportRecords,
     importRecordsFromJson,
+    clearRecords,
     getSettings,
     setSettings
   };

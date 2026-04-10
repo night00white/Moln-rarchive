@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Vera Molnár's Computational Collection</title>
+    <title>Vera Molnar: Aesthetic Guidelines</title>
     
     <!-- Simple black & white outline style -->
     <style>
@@ -163,27 +163,29 @@
         .session-records {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
-            gap: var(--space-sm);
+            gap: 4px;
             padding: var(--space-xs) 0 0 0;
             width: 100%;
+            max-height: 420px;
+            overflow-y: auto;
         }
 
         .session-record {
             border: 1px solid #000000;
             border-radius: 8px;
-            padding: 10px;
+            padding: 4px;
             display: flex;
             flex-direction: column;
-            gap: 6px;
+            gap: 2px;
             background: #ffffff;
-            font-size: 11px;
+            font-size: 8px;
             overflow: hidden;
         }
 
         .session-record img {
             width: 100%;
             height: auto;
-            max-height: 160px;
+            max-height: 90px;
             object-fit: contain;
             background: transparent;
             border: 1px solid #d9d9d9;
@@ -814,11 +816,11 @@
 <body>
     <div id="archive-screen" class="window">
         <div class="window-title-bar">
-            <span>Vera Molnár's Computational Collection</span>
+            <span>Vera Molnar: Aesthetic Guidelines</span>
             <div class="controls">
                 <button title="Minimize" onclick="alert('Minimize not implemented');">—</button>
                 <button title="Maximize" onclick="alert('Maximize not implemented');">□</button>
-                <button title="Close" onclick="alert('Close not implemented');">X</button>
+                <button title="Close" onclick="window.location.href='home.html'">X</button>
             </div>
         </div>
         <div class="menu-bar">
@@ -830,7 +832,7 @@
         <div class="content-area page section-wrapper">
             <div class="archive-header section">
                 <div class="archive-info">
-                    <h1>VERA MOLNÁR ARCHIVE</h1>
+                    <h1>VERA MOLNAR: AESTHETIC GUIDELINES</h1>
                     <p>Vera Molnár was a Hungarian media artist who lived and worked in Paris, France. Molnár is widely considered to have been a pioneer of the generative art aspect of computer art. She was one of the first women to use computers in her fine art practice.</p>
                 </div>
             </div>
@@ -847,6 +849,7 @@
             <div class="session-actions section">
                 <button id="download-all-records" class="btn" type="button">Download All Records</button>
                 <button id="import-records-btn" class="btn" type="button">Import JSON</button>
+                <button id="clear-records-btn" class="btn" type="button">Clear All Records</button>
                 <input id="import-records-input" type="file" accept="application/json" style="display:none;" />
             </div>
         </div>
@@ -999,6 +1002,7 @@
         const downloadAllRecordsBtn = document.getElementById('download-all-records');
         const importRecordsBtn = document.getElementById('import-records-btn');
         const importRecordsInput = document.getElementById('import-records-input');
+        const clearRecordsBtn = document.getElementById('clear-records-btn');
         const searchInput = document.getElementById('search-input');
         
         const tracingWindowTitle = document.getElementById('tracing-window-title');
@@ -1019,6 +1023,9 @@
         let pendingSessionDrawings = [];
 
         function normalizeImagePath(path, workId, workTitle) {
+            if (String(path || '').startsWith('data:')) {
+                return path;
+            }
             if (workId === 'desordres' || String(workTitle || '').includes('(Dés)Ordres')) {
                 return './desordres.png';
             }
@@ -1048,6 +1055,22 @@
             localStorage.removeItem(DRAFT_KEY);
         }
 
+        async function clearAllRecords() {
+            if (storage && storage.clearRecords) {
+                await storage.clearRecords();
+                return;
+            }
+
+            const keysToRemove = [];
+            for (let i = 0; i < localStorage.length; i += 1) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith('archive_session_')) {
+                    keysToRemove.push(key);
+                }
+            }
+            keysToRemove.forEach((key) => localStorage.removeItem(key));
+        }
+
         function getRecordImages(record) {
             const images = Array.isArray(record.workImages)
                 ? record.workImages.filter(Boolean)
@@ -1074,6 +1097,38 @@
             } catch (error) {
                 return '';
             }
+        }
+
+        function requestSnapshotFromIframe() {
+            const container = document.querySelector('.tracing-image-container');
+            if (!container) return Promise.resolve('');
+            const iframe = container.querySelector('iframe');
+            if (!iframe) return Promise.resolve('');
+
+            return new Promise((resolve) => {
+                let settled = false;
+                const handler = (event) => {
+                    if (!event || !event.data || event.data.type !== 'archive:snapshot') return;
+                    const dataUrl = event.data.dataUrl;
+                    if (!dataUrl || !String(dataUrl).startsWith('data:image/')) return;
+                    settled = true;
+                    window.removeEventListener('message', handler);
+                    resolve(dataUrl);
+                };
+
+                window.addEventListener('message', handler);
+                try {
+                    iframe.contentWindow.postMessage({ type: 'archive:request-snapshot' }, '*');
+                } catch (error) {
+                    // Ignore request failures.
+                }
+
+                setTimeout(() => {
+                    if (settled) return;
+                    window.removeEventListener('message', handler);
+                    resolve('');
+                }, 500);
+            });
         }
 
         function getVisitorProfile() {
@@ -1237,11 +1292,15 @@
                 <input id="record-name" class="control-range" type="text" placeholder="Name" style="padding:6px;" />
                 <input id="record-email" class="control-range" type="email" placeholder="Email" style="padding:6px;" />
                 <label class="checkbox-label"><input id="record-download" type="checkbox"> Download JSON after save</label>
-                <button id="record-save-btn" class="btn" type="button">Save Record</button>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button id="record-save-btn" class="btn" type="button">Save Record</button>
+                    <button id="record-new-btn" class="btn" type="button">New Record</button>
+                </div>
                 <p id="record-status" class="control-note"></p>
             `;
 
             const saveBtn = document.getElementById('record-save-btn');
+            const newBtn = document.getElementById('record-new-btn');
             const status = document.getElementById('record-status');
             const profile = getVisitorProfile();
             const inputIdEl = document.getElementById('record-input-id');
@@ -1275,6 +1334,17 @@
             if (nameEl) nameEl.addEventListener('input', draftHandler);
             if (emailEl) emailEl.addEventListener('input', draftHandler);
 
+            if (newBtn) {
+                newBtn.addEventListener('click', () => {
+                    if (inputIdEl) inputIdEl.value = buildSessionInputId(profile);
+                    if (nameEl) nameEl.value = profile && profile.name ? profile.name : '';
+                    if (emailEl) emailEl.value = profile && profile.email ? profile.email : '';
+                    pendingSessionDrawings = [];
+                    clearDraft();
+                    if (status) status.textContent = '';
+                });
+            }
+
             saveBtn.addEventListener('click', async () => {
                 const inputId = buildSessionInputId(profile);
                 const name = (document.getElementById('record-name').value || '').trim()
@@ -1283,13 +1353,26 @@
                     || (profile && profile.email ? profile.email : '');
                 const shouldDownload = document.getElementById('record-download').checked;
 
+                const requestedSnapshot = await requestSnapshotFromIframe();
+                const fallbackSnapshot = pendingSessionDrawings[pendingSessionDrawings.length - 1]
+                    || getTracingSnapshotData()
+                    || '';
+                const snapshotToStore = requestedSnapshot || fallbackSnapshot;
+
+                if (snapshotToStore) {
+                    const last = pendingSessionDrawings[pendingSessionDrawings.length - 1];
+                    if (last !== snapshotToStore) {
+                        pendingSessionDrawings.push(snapshotToStore);
+                    }
+                }
+
                 const record = window.ArchivePipeline.createSessionRecord({
                     inputId,
                     name,
                     email,
                     workId: artwork.id,
                     workTitle: artwork.title,
-                    workImage: getTracingSnapshotData() || artwork.image || '',
+                    workImage: snapshotToStore,
                     workImages: pendingSessionDrawings.slice()
                 });
 
@@ -1378,13 +1461,26 @@
                     const profile = getVisitorProfile();
 
                     if (window.ArchivePipeline) {
+                        const requestedSnapshot = await requestSnapshotFromIframe();
+                        const fallbackSnapshot = pendingSessionDrawings[pendingSessionDrawings.length - 1]
+                            || getTracingSnapshotData()
+                            || '';
+                        const snapshotToStore = requestedSnapshot || fallbackSnapshot;
+
+                        if (snapshotToStore) {
+                            const last = pendingSessionDrawings[pendingSessionDrawings.length - 1];
+                            if (last !== snapshotToStore) {
+                                pendingSessionDrawings.push(snapshotToStore);
+                            }
+                        }
+
                         const record = window.ArchivePipeline.createSessionRecord({
                             inputId: buildSessionInputId(profile),
                             name: nameEl ? nameEl.value : '',
                             email: emailEl ? emailEl.value : '',
                             workId: artwork.id,
                             workTitle: artwork.title,
-                            workImage: getTracingSnapshotData() || artwork.image || '',
+                            workImage: snapshotToStore,
                             workImages: pendingSessionDrawings.slice()
                         });
                         if (storage && storage.saveRecord) {
@@ -1397,6 +1493,7 @@
                         clearDraft();
                     }
 
+                    localStorage.removeItem(LAST_WORK_KEY);
                     window.location.href = 'index.html';
                 };
             }
@@ -1479,6 +1576,15 @@
                         }
                         renderSessionRecords();
                         importRecordsInput.value = '';
+                    });
+                }
+
+                if (clearRecordsBtn) {
+                    clearRecordsBtn.addEventListener('click', async () => {
+                        const confirmed = window.confirm('Clear all session records? This cannot be undone.');
+                        if (!confirmed) return;
+                        await clearAllRecords();
+                        renderSessionRecords();
                     });
                 }
 

@@ -429,12 +429,13 @@ function styleButton(btn) {
 function styleSlider(slider) {
   slider.style("width", "100%");
   slider.style("margin", "0");
+  slider.style("accent-color", "#000");
 }
 
 function sendSnapshotToParent() {
   if (!cnv || !cnv.elt) return;
   try {
-    const dataUrl = getCroppedDataUrl();
+    const dataUrl = cnv.elt.toDataURL("image/png");
     if (window.parent && window.parent !== window) {
       window.parent.postMessage({ type: "archive:snapshot", dataUrl }, "*");
     }
@@ -442,6 +443,11 @@ function sendSnapshotToParent() {
     // Ignore snapshot failures.
   }
 }
+
+window.addEventListener("message", (event) => {
+  if (!event || !event.data || event.data.type !== "archive:request-snapshot") return;
+  sendSnapshotToParent();
+});
 
 function getCroppedDataUrl() {
   const canvas = cnv && cnv.elt;
